@@ -1772,6 +1772,15 @@
             const match = String(course.slot.time || '').match(/^(\d{1,2}):(\d{2})/);
             return match ? Number(match[1]) * 60 + Number(match[2]) : Infinity;
         };
+        const coachCalendarStudentNickname = (booking, members = []) => {
+            const name = String(booking.name || '').replace(/ \[1\u5c0d[12] - .*\]$/, '').trim();
+            const lineId = String(booking.lineId || '');
+            const studentId = String(booking.studentId ?? '');
+            const matches = lineId ? members.filter(member => String(member.lineId || '') === lineId &&
+                (studentId ? String(member.studentId ?? '') === studentId : String(member.name || '').trim() === name)) : [];
+            const member = matches.length === 1 ? matches[0] : null;
+            return String(member?.nickname || '').trim() || String(member?.name || '').trim() || name || '\u672a\u63d0\u4f9b\u66b1\u7a31';
+        };
         const coachCalendarMonthData = (slots, bookings, monthKey) => {
             if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) throw new Error('\u8acb\u9078\u64c7\u6709\u6548\u6708\u4efd\u3002');
             const [year, month] = monthKey.split('-').map(Number), byDate = new Map(), bySlot = new Map();
@@ -1806,7 +1815,7 @@
             return { leading, days, unparsed };
         };
 
-        const CoachCourseCalendar = ({ slots, bookings, onEdit }) => {
+        const CoachCourseCalendar = ({ slots, bookings, members = [], onEdit }) => {
             const today = registrationToday();
             const [month, setMonth] = useState(today.slice(0, 7));
             const [selectedDate, setSelectedDate] = useState(today);
@@ -1850,7 +1859,10 @@
                                 <p className="text-sm text-slate-600 mt-2">{slot.time} &#xb7; {String(slot.location || '').startsWith('coach_loc:') ? '\u5b78\u54e1\u81ea\u9078\u5834\u5730' : slot.location}</p>
                                 <p className="text-sm text-slate-700 mt-2 break-words">&#x6388;&#x8ab2;&#x6559;&#x7df4;&#xff1a;{teachingCoachName || '\u672a\u6307\u5b9a'}</p>
                                 <p className="text-xs text-slate-500 mt-2">&#x5df2;&#x4f54;&#x540d;&#x984d; {occupied} &#xb7; &#x5269;&#x9918;&#x540d;&#x984d; {slot.remaining}</p>
-                                {orders.length > 0 && <details className="text-sm mt-3"><summary className="cursor-pointer font-bold text-slate-700">&#x9810;&#x7d04;&#x540d;&#x55ae;&#xff08;{orders.length} &#x4eba;&#xff09;</summary><ul className="space-y-2 mt-2">{orders.map((booking, index) => <li key={`${booking.bookingId || 'legacy'}-${index}`} className="flex flex-wrap justify-between gap-2 border-t pt-2"><span>{booking.name}</span><span className="text-xs text-slate-500">{booking.status}</span></li>)}</ul></details>}
+                                {orders.length > 0 && <div className="text-sm mt-3">
+                                    <h5 className="font-bold text-slate-700">&#x9810;&#x7d04;&#x5b78;&#x54e1;&#x66b1;&#x7a31;&#xff08;{orders.length} &#x4eba;&#xff09;</h5>
+                                    <ul className="space-y-2 mt-2">{orders.map((booking, index) => <li key={`${booking.bookingId || 'legacy'}-${index}`} className="flex flex-wrap justify-between gap-2 border-t pt-2"><span className="font-medium text-slate-800 break-words min-w-0">{coachCalendarStudentNickname(booking, members)}</span><span className="text-xs text-slate-500">{booking.status}</span></li>)}</ul>
+                                </div>}
                                 <button type="button" onClick={() => onEdit(slot)} className="text-sm text-blue-700 font-bold mt-3 px-3 py-2 bg-white border border-blue-100 rounded-lg">&#x7de8;&#x8f2f;&#x8ab2;&#x7a0b;</button>
                             </article>)}
                         </div>}
@@ -2177,7 +2189,7 @@
           return (
             <div className="space-y-6 md:space-y-8">
               {dataError && <div role="alert" className="bg-red-50 text-red-800 rounded-xl p-4"><p>{dataError}</p><button type="button" onClick={() => fetchData().catch(() => {})} className="border rounded-lg px-3 py-2 mt-2">&#x91cd;&#x65b0;&#x8b80;&#x53d6;&#x8ab2;&#x7a0b;</button></div>}
-              <CoachCourseCalendar slots={slots} bookings={bookings} onEdit={setEditingSlot} />
+              <CoachCourseCalendar slots={slots} bookings={bookings} members={members} onEdit={setEditingSlot} />
               <TeachingCoachesManager coaches={teachingCoaches} enabled={supportsTeachingCoaches} onSuccess={fetchData} />
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                 <CoachGroupRegistration kind="single" members={members} slots={slots} onSuccess={fetchData} enabled={supportsSingleRegistration} />

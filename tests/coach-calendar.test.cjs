@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../script.js'),'utf8');
-const code=source.slice(source.indexOf('const formatTrainingDate ='),source.indexOf('const getDayOfWeek ='))+source.slice(source.indexOf('const coachCalendarDateKey ='),source.indexOf('const CoachCourseCalendar ='))+'\nthis.calendar={coachSlotDates,coachCalendarMonthData};';
-const context={Date,Intl};vm.createContext(context);vm.runInContext(code,context);const {coachSlotDates:dates,coachCalendarMonthData:month}=context.calendar;
+const code=source.slice(source.indexOf('const formatTrainingDate ='),source.indexOf('const getDayOfWeek ='))+source.slice(source.indexOf('const coachCalendarDateKey ='),source.indexOf('const CoachCourseCalendar ='))+'\nthis.calendar={coachSlotDates,coachCalendarMonthData,coachCalendarStudentNickname};';
+const context={Date,Intl};vm.createContext(context);vm.runInContext(code,context);const {coachSlotDates:dates,coachCalendarMonthData:month,coachCalendarStudentNickname:nickname}=context.calendar;
 const slot=(extra={})=>({id:'one',title:'團課',date:'2026-11-04 (週三)',time:'9:00 - 10:00',capacity:5,remaining:5,...extra});
 test('single dates, slash dates and sheet UTC timestamps resolve to the actual Taiwan day',()=>{
  for(const value of ['2026-11-04 (週三)','2026/11/4','2026-11-03T16:00:00.000Z'])assert.deepEqual(Array.from(dates(slot({date:value}))),['2026-11-04']);
@@ -44,4 +44,39 @@ test('each monthly session carries the instructor for its actual date, including
 test('monthly calendar orders use completion for the selected session and leave other days and input records unchanged', () => {
  const s=slot({id:'monthly',title:'[月繳2堂] 團課',date:'2026年 11/4, 11/11'}),order={slotId:'monthly',status:'預約成功',monthlyCompletion:{sessions:[{date:'2026-11-04',status:'已完課'},{date:'2026-11-11',status:'未結課'}]}};
  const data=month([s],[order],'2026-11');assert.equal(data.days[3].courses[0].orders[0].status,'已完課');assert.equal(data.days[10].courses[0].orders[0].status,'預約成功');assert.equal(order.status,'預約成功');
+});
+
+const roster = [
+ {lineId:'family',studentId:'a',name:'同名',nickname:'小明'},
+ {lineId:'family',studentId:'b',name:'同名',nickname:'小美'},
+ {lineId:'other',studentId:'a',name:'同名',nickname:'他人'}
+];
+test('calendar nicknames match account and individual student instead of a shared name', () => {
+ assert.equal(nickname({lineId:'family',studentId:'a',name:'同名'},roster),'小明');
+ assert.equal(nickname({lineId:'family',studentId:'b',name:'同名'},roster),'小美');
+ assert.equal(nickname({lineId:'other',studentId:'a',name:'同名'},roster),'他人');
+ assert.equal(nickname({lineId:'family',studentId:'missing',name:'同名'},roster),'同名');
+});
+test('legacy and private course bookings resolve only unique name matches in the same account', () => {
+ const members = [{lineId:'one',studentId:'a',name:'王小明',nickname:' 小明 '}];
+ assert.equal(nickname({lineId:'one',name:'王小明 [1對2 - 場地A]'},members),'小明');
+ assert.equal(nickname({lineId:'another',name:'王小明'},members),'王小明');
+ assert.equal(nickname({lineId:'family',name:'同名'},roster),'同名');
+ assert.equal(nickname({name:'同名'},roster),'同名');
+});
+test('missing nicknames fall back to names, keeping unknown students readable', () => {
+ assert.equal(nickname({lineId:'one',studentId:'a',name:'舊姓名 [1對1 - 場地]'},[{lineId:'one',studentId:'a',name:'新姓名',nickname:'  '}]),'新姓名');
+ assert.equal(nickname({name:'王小明 [1對1 - 場地]'}),'王小明');
+ assert.equal(nickname({}),'未提供暱稱');
+});
+test('nickname display preserves dated monthly attendance statuses and excludes cancelled students', () => {
+ const monthly=slot({id:'monthly',title:'[月繳2堂] 團課',date:'2026年 11/4, 11/11'});
+ const bookings=[{slotId:'monthly',lineId:'family',studentId:'a',status:'預約成功',monthlyCompletion:{sessions:[{date:'2026-11-04',status:'已完課'},{date:'2026-11-11',status:'未結課'}]}},{slotId:'monthly',lineId:'family',studentId:'b',status:'已取消'}];
+ const original=JSON.stringify(bookings), data=month([monthly],bookings,'2026-11');
+ for(const day of [data.days[3],data.days[10]]) {
+  assert.equal(day.courses[0].orders.length,1);
+  assert.equal(nickname(day.courses[0].orders[0],roster),'小明');
+ }
+ assert.equal(data.days[3].courses[0].orders[0].status,'已完課');assert.equal(data.days[10].courses[0].orders[0].status,'預約成功');
+ assert.equal(JSON.stringify(bookings),original);
 });
