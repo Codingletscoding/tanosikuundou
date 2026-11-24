@@ -303,3 +303,18 @@ node apps-script/tests/booking-deletion.test.cjs --complete
 # 舊分檔參考
 
 `BookingDeletion.gs`、`MonthlyLeave.gs`、`CoachManagement.gs` 與各 `*-changes.md` 保留作舊版整合參考；不要再將這些分檔貼入使用上述完整單檔的專案。舊分檔入口不支援本次多人帳號功能。
+
+
+# 學員本月學費手動加減
+
+教練後台「學員名單與資料」先以原下拉選單選定學員，再於「本月學費調整」選擇增加／減少、輸入正數金額（最多兩位小數）及選填備註。調整同時影響該學員全期間累積付款、本月學費及本月累積金額；其他學員、原訂單、可預約名額、訓練日誌與場地費紀錄不改寫。錯誤調整可新增反方向調整抵銷，原始紀錄保留供核對。
+
+每筆調整以 LINE 帳號與學生編號歸戶，不以姓名合併。後端從現有會員資料查證唯一學員並記錄當時姓名；同名、同帳號多位學員、不同帳號相同學生編號各自獨立。僅能新增台北時間本月的調整，跨月開著的舊表單須重新整理。月份學費只加總該月份調整；個人累積付款則加總所有月份的調整，並保留原有課程收款認列規則。
+
+`addStudentTuitionAdjustment` 由後端驗證 LINE 教練身分，與收支讀取共用原 ScriptLock，檢查月份、學員、加減方式、金額、備註及請求編號。相同請求重試不重複記帳，重用編號卻更改內容會拒絕，寫入失敗回復新列。首次成功寫入自動新增「學費調整紀錄」工作表，讀取不建表。欄位為：調整編號、歸屬月份、LINE_ID、學生編號、學生姓名、調整方式、金額、備註、建立時間、操作教練、請求編號。損壞欄位或重複編號會停止統計，避免錯算。
+
+`getPaymentSummary.paymentSummary` 與 `getCoachData.paymentSummary` 新增 `studentTuitionAdjustmentVersion: 1`、原課程學費 `monthlyCourseTuitionTotal`、本月加減合計 `monthlyTuitionAdjustmentTotal` 及 `tuitionAdjustments`。`monthlyTuitionTotal` 包含調整；`monthlyTotal` 為調整後學費減去場地費；`studentTotals` 包含各學員全期間調整。前端保留本月場地費總額、扣除計算與補登表單，移除本月場地費逐筆明細，改在學員資料下方提供其本月學費調整紀錄。
+
+**部署順序：**先將本次完整 [Code.gs](complete/Code.gs) 貼入原 Apps Script 並更新原 Web App 部署的新版本，再發布前端。API 網址、OAuth 權限及觸發條件沿用；無須額外設定。舊後端仍可顯示原收支，學費調整表單會停用。
+
+驗證：`node --test apps-script/tests/student-tuition-adjustments.test.cjs` 涵蓋權限、同帳號學員隔離、跨帳號同編號、同名、月份歸屬、累積付款、小數精度、負數淨額、重試、月界、輸入驗證、寫入回復、損壞紀錄及唯讀端點一致性，使用模擬試算表，不操作正式帳務。

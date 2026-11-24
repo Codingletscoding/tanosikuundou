@@ -1698,12 +1698,8 @@
             const [error, setError] = useState('');
             const [refresh, setRefresh] = useState(0);
             const [loading, setLoading] = useState(true);
-            const [editingExpense, setEditingExpense] = useState(null);
             const [formRevision, setFormRevision] = useState(0);
-            const [costBusy, setCostBusy] = useState('');
-            const [costError, setCostError] = useState('');
             const [message, setMessage] = useState('');
-            const costBusyRef = React.useRef(false);
             const month = taipeiMonth(new Date());
             useEffect(() => {
                 let active = true;
@@ -1716,34 +1712,23 @@
                 return () => { active = false; };
             }, [revision, refresh, month]);
             const saved = expense => {
-                setEditingExpense(null); setFormRevision(n => n + 1); setCostError('');
+                setFormRevision(n => n + 1);
                 setMessage(expense.date.slice(0, 7) === month ? '\u5834\u5730\u8cbb\u5df2\u5132\u5b58\uff0c\u5df2\u91cd\u65b0\u8a08\u7b97\u672c\u6708\u6536\u652f\u3002' : '\u5834\u5730\u8cbb\u5df2\u5132\u5b58\uff1b\u5176\u4ed6\u6708\u4efd\u7684\u8cbb\u7528\u4e0d\u5f71\u97ff\u672c\u6708\u3002');
                 setRefresh(n => n + 1);
             };
-            const cancelExpense = async expense => {
-                if (costBusyRef.current || !confirm(`\u78ba\u5b9a\u4f5c\u5ee2\u9019\u7b46\u5834\u5730\u8cbb\uff1f\n${expense.date} \u00b7 ${expense.location} \u00b7 ${formatMoney(expense.amount)}\n\u4f5c\u5ee2\u5f8c\u4e0d\u518d\u6263\u5165\u6708\u7d2f\u7a4d\u91d1\u984d\uff0c\u539f\u7d00\u9304\u4ecd\u4fdd\u7559\u3002`)) return;
-                costBusyRef.current = true; setCostBusy(expense.id); setCostError(''); setMessage('');
-                try {
-                    const result = await fetchAPI({ action: 'cancelVenueExpense', expenseId: expense.id, expectedRevision: expense.revision });
-                    if (result.status !== 'success' || result.monthlyAccountingVersion !== 1) throw new Error(result.message || '\u5834\u5730\u8cbb\u4f5c\u5ee2\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002');
-                    setEditingExpense(null); setMessage('\u5834\u5730\u8cbb\u5df2\u4f5c\u5ee2\uff0c\u5df2\u91cd\u65b0\u8a08\u7b97\u672c\u6708\u6536\u652f\u3002'); setRefresh(n => n + 1);
-                } catch (error) { setCostError(error.message); }
-                finally { costBusyRef.current = false; setCostBusy(''); }
-            };
             return <section aria-label="&#x672c;&#x6708;&#x6536;&#x652f;&#x7d71;&#x8a08;" className="coach-revenue bg-emerald-50 border border-emerald-200 rounded-2xl p-4 md:p-6 mb-5 min-w-0">
-                <div className="flex flex-wrap justify-between items-center gap-3"><h2 className="font-bold text-emerald-950">{month} &#x672c;&#x6708;&#x7d2f;&#x7a4d;&#x91d1;&#x984d;</h2><button onClick={() => { setEditingExpense(null); setRefresh(n => n + 1); }} disabled={loading || !!costBusy} className="border border-emerald-300 rounded-lg px-3 py-2 text-sm text-emerald-900 disabled:opacity-50">&#x91cd;&#x65b0;&#x6574;&#x7406;&#x6536;&#x652f;</button></div>
+                <div className="flex flex-wrap justify-between items-center gap-3"><h2 className="font-bold text-emerald-950">{month} &#x672c;&#x6708;&#x7d2f;&#x7a4d;&#x91d1;&#x984d;</h2><button onClick={() => setRefresh(n => n + 1)} disabled={loading} className="border border-emerald-300 rounded-lg px-3 py-2 text-sm text-emerald-900 disabled:opacity-50">&#x91cd;&#x65b0;&#x6574;&#x7406;&#x6536;&#x652f;</button></div>
                 {loading ? <p role="status" className="mt-3">&#x8b80;&#x53d6;&#x6536;&#x652f;&#x4e2d;...</p> : error ? <p role="alert" className="text-red-700 mt-3">{error}</p> : data && <>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
-                        <div aria-label="&#x672c;&#x6708;&#x5b78;&#x8cbb;" className="bg-white border rounded-xl p-4 min-w-0"><p className="text-sm text-slate-600">&#x672c;&#x6708;&#x8ab2;&#x7a0b;&#x5b78;&#x8cbb;</p><p className="text-2xl font-bold text-emerald-800 break-all">{formatMoney(data.monthlyTuitionTotal)}</p></div>
+                        <div aria-label="&#x672c;&#x6708;&#x5b78;&#x8cbb;" className="bg-white border rounded-xl p-4 min-w-0"><p className="text-sm text-slate-600">&#x672c;&#x6708;&#x5b78;&#x8cbb;</p><p className="text-2xl font-bold text-emerald-800 break-all">{formatMoney(data.monthlyTuitionTotal)}</p><p className="text-xs text-slate-600 mt-2">&#x8ab2;&#x7a0b;&#x5b78;&#x8cbb; {formatMoney(data.monthlyCourseTuitionTotal ?? data.monthlyTuitionTotal)} &#xb7; &#x624b;&#x52d5;&#x8abf;&#x6574; {formatMoney(data.monthlyTuitionAdjustmentTotal || 0)}</p></div>
                         <div aria-label="&#x672c;&#x6708;&#x5834;&#x5730;&#x8cbb;" className="bg-white border rounded-xl p-4 min-w-0"><p className="text-sm text-slate-600">&#x672c;&#x6708;&#x5834;&#x5730;&#x8cbb;</p><p className="text-2xl font-bold text-amber-800 break-all">{formatMoney(data.monthlyVenueCostTotal)}</p></div>
                         <div aria-label="&#x672c;&#x6708;&#x7d2f;&#x7a4d;&#x91d1;&#x984d;" className="bg-white border rounded-xl p-4 min-w-0"><p className="text-sm text-slate-600">&#x672c;&#x6708;&#x7d2f;&#x7a4d;&#x91d1;&#x984d;</p><p className={`text-2xl font-extrabold break-all ${data.monthlyTotal < 0 ? 'text-red-700' : 'text-emerald-800'}`}>{formatMoney(data.monthlyTotal)}</p></div>
                     </div>
-                    <p className="text-xs text-emerald-950 mt-3">&#x672c;&#x6708;&#x7d2f;&#x7a4d;&#x91d1;&#x984d;&#xff1d;&#x672c;&#x6708;&#x4e0a;&#x8ab2;&#x5b78;&#x8cbb;&#xff0d;&#x672c;&#x6708;&#x5834;&#x5730;&#x8cbb;&#x3002;&#x4f9d;&#x53f0;&#x5317;&#x6642;&#x9593;&#x7684;&#x4e0a;&#x8ab2;&#x6708;&#x4efd;&#x7d71;&#x8a08;&#xff0c;&#x8de8;&#x6708;&#x6708;&#x7e73;&#x6309;&#x5404;&#x6708;&#x5802;&#x6578;&#x5206;&#x6524;&#xff1b;&#x5834;&#x5730;&#x8cbb;&#x4f9d;&#x4f7f;&#x7528;&#x65e5;&#x671f;&#x6b78;&#x5c6c;&#x6708;&#x4efd;&#x3002;</p>
+                    <p className="text-xs text-emerald-950 mt-3">&#x672c;&#x6708;&#x5b78;&#x8cbb;&#xff1d;&#x672c;&#x6708;&#x4e0a;&#x8ab2;&#x5b78;&#x8cbb;&#xff0b;&#x672c;&#x6708;&#x624b;&#x52d5;&#x8abf;&#x6574;&#xff1b;&#x672c;&#x6708;&#x7d2f;&#x7a4d;&#x91d1;&#x984d;&#xff1d;&#x672c;&#x6708;&#x5b78;&#x8cbb;&#xff0d;&#x672c;&#x6708;&#x5834;&#x5730;&#x8cbb;&#x3002;&#x8ab2;&#x7a0b;&#x4f9d;&#x53f0;&#x5317;&#x6642;&#x9593;&#x7684;&#x4e0a;&#x8ab2;&#x6708;&#x4efd;&#x7d71;&#x8a08;&#xff0c;&#x8de8;&#x6708;&#x6708;&#x7e73;&#x6309;&#x5404;&#x6708;&#x5802;&#x6578;&#x5206;&#x6524;&#xff1b;&#x5834;&#x5730;&#x8cbb;&#x4f9d;&#x4f7f;&#x7528;&#x65e5;&#x671f;&#x6b78;&#x5c6c;&#x6708;&#x4efd;&#x3002;</p>
                     <p className="text-xs text-gray-600 mt-2">&#x5b78;&#x8cbb;&#x8a08;&#x5165;&#x5df2;&#x6838;&#x51c6;&#x53ca;&#x5df2;&#x5b8c;&#x8ab2;&#x8a02;&#x55ae;&#xff1b;&#x5be9;&#x6838;&#x4e2d;&#x3001;&#x5df2;&#x53d6;&#x6d88;&#x3001;&#x5c1a;&#x672a;&#x78ba;&#x8a8d;&#x73fe;&#x91d1;&#x6536;&#x6b3e;&#x4e0d;&#x8a08;&#xff0c;&#x6b77;&#x53f2;&#x88dc;&#x767b;&#x9808;&#x5df2;&#x6536;&#x6b3e;&#x3002;&#x5b78;&#x54e1;&#x500b;&#x4eba;&#x7d2f;&#x7a4d;&#x4ed8;&#x6b3e;&#x4e0d;&#x6263;&#x9664;&#x5834;&#x5730;&#x8cbb;&#x3002;</p>
                     {(data.invalidAmounts + data.missingDates + data.duplicateOrders + data.unmatchedStudents > 0) && <p role="status" className="text-sm text-amber-900 mt-3">&#x8cc7;&#x6599;&#x5f85;&#x6838;&#x5c0d;&#xff1a;&#x91d1;&#x984d;&#x7570;&#x5e38; {data.invalidAmounts} &#x7b46;&#x3001;&#x7f3a;&#x5c11;&#x6709;&#x6548;&#x4e0a;&#x8ab2;&#x65e5;&#x671f; {data.missingDates} &#x7b46;&#x3001;&#x91cd;&#x8907;&#x8a02;&#x55ae;&#x7de8;&#x865f; {data.duplicateOrders} &#x7b46;&#x3001;&#x7121;&#x6cd5;&#x5c0d;&#x61c9;&#x5b78;&#x54e1; {data.unmatchedStudents} &#x7b46;&#x3002;&#x65e5;&#x671f;&#x7f3a;&#x6f0f;&#x4e0d;&#x8a08;&#x6708;&#x4efd;&#x5b78;&#x8cbb;&#xff0c;&#x91cd;&#x8907;&#x8a02;&#x55ae;&#x53ea;&#x8a08;&#x4e00;&#x6b21;&#x3002;</p>}
-                    {message && <p role="status" className="text-sm text-emerald-800 mt-3">{message}</p>}{costError && <p role="alert" className="text-sm text-red-700 mt-3">{costError}</p>}
-                    <VenueExpenseForm key={`${editingExpense?.id || 'new'}-${formRevision}`} expense={editingExpense} onSaved={saved} onCancel={() => setEditingExpense(null)} />
-                    <div className="mt-5 min-w-0"><h3 className="font-bold text-slate-800 mb-3">&#x672c;&#x6708;&#x5834;&#x5730;&#x8cbb;&#x660e;&#x7d30;</h3>{!data.venueExpenses.length ? <p className="text-sm text-gray-600">&#x672c;&#x6708;&#x5c1a;&#x7121;&#x5834;&#x5730;&#x8cbb;&#x7d00;&#x9304;&#x3002;</p> : <div className="mobile-list-wrap overflow-x-auto"><table className="mobile-card-table w-full text-left text-sm"><thead><tr><th className="p-3">&#x4f7f;&#x7528;&#x65e5;&#x671f;</th><th className="p-3">&#x5834;&#x5730;</th><th className="p-3">&#x91d1;&#x984d;</th><th className="p-3">&#x5099;&#x8a3b;</th><th className="p-3">&#x64cd;&#x4f5c;</th></tr></thead><tbody>{data.venueExpenses.map(expense => <tr key={expense.id} className="border-t"><td data-label="&#x4f7f;&#x7528;&#x65e5;&#x671f;" className="p-3">{expense.date}</td><td data-label="&#x5834;&#x5730;" className="p-3 break-words">{expense.location}</td><td data-label="&#x91d1;&#x984d;" className="p-3 font-bold">{formatMoney(expense.amount)}</td><td data-label="&#x5099;&#x8a3b;" className="p-3 break-words">{expense.note || '\u2014'}</td><td data-label="&#x64cd;&#x4f5c;" className="p-3"><div className="flex flex-wrap gap-2"><button type="button" disabled={!!costBusy} onClick={() => { setEditingExpense(expense); setMessage(''); }} className="border rounded-lg px-3 py-2 text-blue-800">&#x7de8;&#x8f2f;&#x5834;&#x5730;&#x8cbb;</button><button type="button" disabled={!!costBusy} onClick={() => cancelExpense(expense)} className="border rounded-lg px-3 py-2 text-red-700">{costBusy === expense.id ? '\u8655\u7406\u4e2d...' : '\u4f5c\u5ee2\u5834\u5730\u8cbb'}</button></div></td></tr>)}</tbody></table></div>}</div>
+                    {message && <p role="status" className="text-sm text-emerald-800 mt-3">{message}</p>}
+                    <VenueExpenseForm key={formRevision} onSaved={saved} />
                     <details className="mt-5 border-t border-emerald-200 pt-4"><summary className="font-bold cursor-pointer text-slate-800">&#x672c;&#x6708;&#x5b78;&#x8cbb;&#x660e;&#x7d30;</summary>{!data.tuitionDetails.length ? <p className="text-sm text-gray-600 mt-3">&#x672c;&#x6708;&#x5c1a;&#x7121;&#x7b26;&#x5408;&#x6536;&#x6b3e;&#x689d;&#x4ef6;&#x7684;&#x8ab2;&#x7a0b;&#x5b78;&#x8cbb;&#x3002;</p> : <div className="mobile-list-wrap overflow-x-auto mt-3"><table className="mobile-card-table w-full text-left text-sm"><thead><tr><th className="p-3">&#x4e0a;&#x8ab2;&#x65e5;&#x671f;</th><th className="p-3">&#x5b78;&#x54e1;</th><th className="p-3">&#x8ab2;&#x7a0b;</th><th className="p-3">&#x672c;&#x6708;&#x5b78;&#x8cbb;</th></tr></thead><tbody>{data.tuitionDetails.map((detail, index) => <tr key={detail.bookingId || index} className="border-t"><td data-label="&#x4e0a;&#x8ab2;&#x65e5;&#x671f;" className="p-3 break-words">{detail.dates.join('\u3001')}</td><td data-label="&#x5b78;&#x54e1;" className="p-3">{detail.name || '\u672a\u63d0\u4f9b\u59d3\u540d'}</td><td data-label="&#x8ab2;&#x7a0b;" className="p-3 break-words">{detail.title || '\u672a\u63d0\u4f9b\u8ab2\u540d'}<span className="block text-xs text-gray-500">&#x672c;&#x6708; {detail.sessionCount}&#xff0f;&#x5171; {detail.totalSessions} &#x5802;</span></td><td data-label="&#x672c;&#x6708;&#x5b78;&#x8cbb;" className="p-3 font-bold">{formatMoney(detail.amount)}</td></tr>)}</tbody></table></div>}</details>
                 </>}
             </section>;
@@ -2454,6 +2439,49 @@
             </div>;
         };
 
+        const StudentTuitionAdjustmentForm = ({ student, enabled, adjustments, onSaved, onBusyChange }) => {
+            const month = taipeiMonth(new Date());
+            const [form, setForm] = useState({ direction: 'increase', amount: '', note: '' });
+            const [busy, setBusy] = useState(false);
+            const [error, setError] = useState('');
+            const [message, setMessage] = useState('');
+            const busyRef = React.useRef(false), requestRef = React.useRef(null);
+            const update = (key, value) => { setForm(previous => ({ ...previous, [key]: value })); requestRef.current = null; setMessage(''); };
+            const submit = async event => {
+                event.preventDefault();
+                if (busyRef.current || !enabled) return;
+                busyRef.current = true; setBusy(true); onBusyChange(true); setError(''); setMessage('');
+                try {
+                    if (!requestRef.current) requestRef.current = window.crypto?.randomUUID ? window.crypto.randomUUID() : 'tuition-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+                    const result = await fetchAPI({ action: 'addStudentTuitionAdjustment', lineId: student.lineId, studentId: String(student.studentId ?? ''), month, ...form, requestId: requestRef.current });
+                    if (result.status !== 'success' || result.studentTuitionAdjustmentVersion !== 1) throw new Error(result.message || '\u5b78\u8cbb\u8abf\u6574\u5132\u5b58\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002');
+                    setForm(previous => ({ ...previous, amount: '', note: '' })); requestRef.current = null;
+                    setMessage('\u5b78\u8cbb\u8abf\u6574\u5df2\u5132\u5b58\u3002');
+                    try { await onSaved(); } catch (refreshError) { setError('\u8abf\u6574\u5df2\u5132\u5b58\uff0c\u4f46\u7d71\u8a08\u91cd\u65b0\u8b80\u53d6\u5931\u6557\uff0c\u8acb\u91cd\u65b0\u6574\u7406\u9801\u9762\u3002'); }
+                } catch (error) { setError(error.message); }
+                finally { busyRef.current = false; setBusy(false); onBusyChange(false); }
+            };
+            const history = adjustments.filter(item => item.month === month && studentPaymentKey(item.lineId, item.studentId) === studentPaymentKey(student.lineId, student.studentId));
+            return <div className="student-tuition-adjustments mt-5 min-w-0">
+                <form onSubmit={submit} aria-label="&#x5b78;&#x54e1;&#x672c;&#x6708;&#x5b78;&#x8cbb;&#x8abf;&#x6574;" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                    <h3 className="font-bold text-slate-800">{month} &#x5b78;&#x8cbb;&#x8abf;&#x6574; &#xb7; {student.name}</h3>
+                    <p className="mt-2 text-sm text-slate-600">&#x8abf;&#x6574;&#x6703;&#x540c;&#x6642;&#x5f71;&#x97ff;&#x672c;&#x6708;&#x5b78;&#x8cbb;&#x3001;&#x672c;&#x6708;&#x7d2f;&#x7a4d;&#x91d1;&#x984d;&#x8207;&#x6b64;&#x5b78;&#x54e1;&#x7684;&#x500b;&#x4eba;&#x7d2f;&#x7a4d;&#x4ed8;&#x6b3e;&#x3002;</p>
+                    {!enabled && <p role="status" className="mt-3 text-sm text-amber-900">&#x76ee;&#x524d;&#x7121;&#x6cd5;&#x8abf;&#x6574;&#x5b78;&#x8cbb;&#xff0c;&#x8acb;&#x7a0d;&#x5f8c;&#x518d;&#x8a66;&#x3002;</p>}
+                    <fieldset disabled={!enabled || busy} className="mt-4 space-y-4 min-w-0">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <label className="block text-sm font-bold">&#x8abf;&#x6574;&#x65b9;&#x5f0f;<select aria-label="&#x8abf;&#x6574;&#x65b9;&#x5f0f;" value={form.direction} onChange={event => update('direction', event.target.value)} className="mt-1 block w-full min-w-0 rounded-lg border bg-white p-3"><option value="increase">&#x589e;&#x52a0;&#x5b78;&#x8cbb;</option><option value="decrease">&#x6e1b;&#x5c11;&#x5b78;&#x8cbb;</option></select></label>
+                            <label className="block text-sm font-bold">&#x8abf;&#x6574;&#x91d1;&#x984d;<input aria-label="&#x8abf;&#x6574;&#x91d1;&#x984d;" type="number" required min="0.01" max="10000000" step="0.01" value={form.amount} onChange={event => update('amount', event.target.value)} className="mt-1 block w-full min-w-0 rounded-lg border bg-white p-3" /></label>
+                        </div>
+                        <label className="block text-sm font-bold">&#x5b78;&#x8cbb;&#x8abf;&#x6574;&#x5099;&#x8a3b;&#xff08;&#x9078;&#x586b;&#xff09;<input aria-label="&#x5b78;&#x8cbb;&#x8abf;&#x6574;&#x5099;&#x8a3b;&#xff08;&#x9078;&#x586b;&#xff09;" maxLength={1000} value={form.note} onChange={event => update('note', event.target.value)} className="mt-1 block w-full min-w-0 rounded-lg border bg-white p-3" /></label>
+                        <div className="flex justify-end"><button type="submit" className="rounded-lg bg-emerald-700 px-4 py-3 font-bold text-white disabled:opacity-50">{busy ? '\u5132\u5b58\u4e2d...' : '\u5132\u5b58\u5b78\u8cbb\u8abf\u6574'}</button></div>
+                    </fieldset>
+                    {message && <p role="status" className="mt-3 text-sm text-emerald-800">{message}</p>}
+                    {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+                </form>
+                {history.length > 0 && <details className="mt-4 rounded-xl border p-4"><summary className="cursor-pointer font-bold text-slate-700">&#x672c;&#x6708;&#x5b78;&#x8cbb;&#x8abf;&#x6574;&#x7d00;&#x9304;&#xff08;{history.length} &#x7b46;&#xff09;</summary><ul className="mt-3 space-y-3">{history.map(item => <li key={item.id} className="flex flex-wrap justify-between gap-2 border-t pt-3 text-sm"><div className="min-w-0"><p>{formatTrainingDate(item.createdAt)}</p>{item.note && <p className="mt-1 break-words text-slate-600">{item.note}</p>}</div><span className={item.direction === 'increase' ? 'font-bold text-emerald-800' : 'font-bold text-red-700'}>{item.direction === 'increase' ? '\u589e\u52a0\u5b78\u8cbb' : '\u6e1b\u5c11\u5b78\u8cbb'} {formatMoney(item.amount)}</span></li>)}</ul></details>}
+            </div>;
+        };
+
         const CoachMembersView = ({ onOpenStudent, onPaymentsChanged = () => {} }) => {
             const [members, setMembers] = useState([]);
             const [selectedMemberKey, setSelectedMemberKey] = useState('');
@@ -2461,6 +2489,9 @@
             const memberNameCounts = members.reduce((counts, member) => counts.set(member.name, (counts.get(member.name) || 0) + 1), new Map());
             const [paymentTotals, setPaymentTotals] = useState(null);
             const [paymentError, setPaymentError] = useState('');
+            const [supportsTuitionAdjustments, setSupportsTuitionAdjustments] = useState(false);
+            const [tuitionAdjustments, setTuitionAdjustments] = useState([]);
+            const [adjustmentBusy, setAdjustmentBusy] = useState(false);
             const [historicalStudent, setHistoricalStudent] = useState(null);
             const [pricingStudent, setPricingStudent] = useState(null);
             const [pricingDefaults, setPricingDefaults] = useState(null);
@@ -2471,6 +2502,8 @@
             const fetchMembers = () => {
                 return fetchAPI({ action: 'getCoachData' }).then(res => {
                     setMembers(res.members || []);
+                    setSupportsTuitionAdjustments(res.status === 'success' && res.paymentSummary?.studentTuitionAdjustmentVersion === 1);
+                    setTuitionAdjustments(res.paymentSummary?.tuitionAdjustments || []);
                     setPricingDefaults(res.studentGroupPricingVersion === 1 ? res.groupPriceDefaults : null);
                     setMonthlyPricingDefaults(res.studentMonthlyPricingVersion === 1 ? res.monthlyGroupPriceDefaults : null);
                     if (res.status !== 'error' && Array.isArray(res.bookings)) {
@@ -2491,10 +2524,10 @@
             return (
                 <div className="coach-members-overview bg-white p-4 md:p-8 rounded-2xl shadow-sm border w-full overflow-hidden">
                     <h2 className="font-bold text-lg md:text-xl mb-5 border-b pb-3 text-slate-800">&#x5b78;&#x54e1;&#x540d;&#x55ae;&#x7e3d;&#x89bd;</h2>
-                    <p className="text-sm text-gray-600 mb-4">&#x7d2f;&#x7a4d;&#x4ed8;&#x6b3e;&#x91d1;&#x984d;&#x4f9d;&#x5e33;&#x865f;&#x53ca;&#x5b78;&#x54e1;&#x7de8;&#x865f;&#x5206;&#x5225;&#x52a0;&#x7e3d;&#x5df2;&#x6838;&#x51c6;&#x53ca;&#x5df2;&#x5b8c;&#x8ab2;&#x7684;&#x73fe;&#x5b58;&#x8a02;&#x55ae;&#xff1b;&#x540c;&#x5e33;&#x865f;&#x5b78;&#x54e1;&#x4e0d;&#x5408;&#x4f75;&#xff0c;&#x672a;&#x6838;&#x51c6;&#x3001;&#x5df2;&#x53d6;&#x6d88;&#x3001;&#x5c1a;&#x672a;&#x78ba;&#x8a8d;&#x73fe;&#x91d1;&#x6536;&#x6b3e;&#x4e0d;&#x8a08;&#x3002;</p>
+                    <p className="text-sm text-gray-600 mb-4">&#x7d2f;&#x7a4d;&#x4ed8;&#x6b3e;&#x91d1;&#x984d;&#x4f9d;&#x5e33;&#x865f;&#x53ca;&#x5b78;&#x54e1;&#x7de8;&#x865f;&#xff0c;&#x5206;&#x5225;&#x52a0;&#x7e3d;&#x5df2;&#x8a8d;&#x5217;&#x8ab2;&#x7a0b;&#x5b78;&#x8cbb;&#x53ca;&#x624b;&#x52d5;&#x5b78;&#x8cbb;&#x8abf;&#x6574;&#xff1b;&#x540c;&#x5e33;&#x865f;&#x5b78;&#x54e1;&#x4e0d;&#x5408;&#x4f75;&#xff0c;&#x672a;&#x6838;&#x51c6;&#x3001;&#x5df2;&#x53d6;&#x6d88;&#x3001;&#x5c1a;&#x672a;&#x78ba;&#x8a8d;&#x73fe;&#x91d1;&#x6536;&#x6b3e;&#x4e0d;&#x8a08;&#x3002;</p>
                     {paymentError && <p role="status" className="text-sm text-amber-800 mb-4">{paymentError}</p>}
                     <label className="block text-sm font-bold text-slate-700 mb-4">&#x9078;&#x64c7;&#x5b78;&#x54e1;&#x59d3;&#x540d;
-                        <select aria-label="&#x9078;&#x64c7;&#x5b78;&#x54e1;&#x59d3;&#x540d;" aria-controls="selected-member-details" disabled={!members.length} value={selectedMember ? selectedMemberKey : ''} onChange={event => setSelectedMemberKey(event.target.value)} className="block w-full md:max-w-md min-w-0 border border-gray-300 rounded-lg p-3 mt-2 bg-white text-base font-normal disabled:bg-gray-100">
+                        <select aria-label="&#x9078;&#x64c7;&#x5b78;&#x54e1;&#x59d3;&#x540d;" aria-controls="selected-member-details" disabled={!members.length || adjustmentBusy} value={selectedMember ? selectedMemberKey : ''} onChange={event => setSelectedMemberKey(event.target.value)} className="block w-full md:max-w-md min-w-0 border border-gray-300 rounded-lg p-3 mt-2 bg-white text-base font-normal disabled:bg-gray-100">
                             <option value="">&#x8acb;&#x9078;&#x64c7;&#x5b78;&#x54e1;</option>
                             {members.map((member, index) => <option key={studentPaymentKey(member.lineId, member.studentId)} value={studentPaymentKey(member.lineId, member.studentId)}>{member.name}{(memberNameCounts.get(member.name) || 0) > 1 ? `\uff08${member.nickname ? member.nickname + ' \u00b7 ' : ''}\u540c\u540d ${index + 1}\uff09` : ''}</option>)}
                         </select>
@@ -2540,6 +2573,7 @@
                             </tbody>
                         </table>
                     </div>}
+                    {selectedMember && <StudentTuitionAdjustmentForm key={studentPaymentKey(selectedMember.lineId, selectedMember.studentId)} student={selectedMember} enabled={supportsTuitionAdjustments && !!paymentTotals} adjustments={tuitionAdjustments} onBusyChange={setAdjustmentBusy} onSaved={async () => { onPaymentsChanged(); const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u4ed8\u6b3e\u7d71\u8a08\u8b80\u53d6\u5931\u6557'); }} />}
                     {pricingStudent && <StudentGroupPriceModal student={pricingStudent} originals={pricingDefaults} monthlyDefaults={monthlyPricingDefaults} onClose={() => setPricingStudent(null)} onSaved={async () => { const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u50f9\u683c\u5df2\u5132\u5b58\uff0c\u4f46\u5b78\u54e1\u540d\u55ae\u91cd\u65b0\u8b80\u53d6\u5931\u6557\uff0c\u8acb\u91cd\u65b0\u6574\u7406\u3002'); }} />}
                     {historicalStudent && <HistoricalBookingModal student={historicalStudent} onClose={() => setHistoricalStudent(null)} onSuccess={async () => { const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u4ed8\u6b3e\u7d71\u8a08\u8b80\u53d6\u5931\u6557'); onPaymentsChanged(); }} />}
                     {viewModal.isOpen && <StudentDetailsModal student={viewModal.student} onClose={()=>setViewModal({isOpen: false, student: null})} />}

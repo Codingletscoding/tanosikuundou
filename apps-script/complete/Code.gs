@@ -20,6 +20,8 @@ const STUDENT_GROUP_PRICE_HEADERS = ['LINE_ID', '學生編號', '一小時團課
 const STUDENT_MONTHLY_PRICE_HEADERS = ['一小時月繳每堂價格', '二小時月繳每堂價格'];
 const MONTHLY_PRICE_DEFAULTS = { hour1: 250, hour2: 500 };
 const GROUP_PRICE_DEFAULTS = { hour1: 300, hour2: 550 };
+const SHEET_TUITION_ADJUSTMENTS = '學費調整紀錄';
+const TUITION_ADJUSTMENT_HEADERS = ['調整編號', '歸屬月份', 'LINE_ID', '學生編號', '學生姓名', '調整方式', '金額', '備註', '建立時間', '操作教練', '請求編號'];
 const SHEET_VENUE_EXPENSES = '場地費紀錄';
 const VENUE_EXPENSE_HEADERS = ['費用編號', '場地使用日期', '場地', '金額', '備註', '建立時間', '建立教練', '更新時間', '更新教練', '狀態', '請求編號', '版本'];
 const MONTHLY_GROUP_TARIFFS = {
@@ -33,7 +35,7 @@ const ADMIN_LINE_IDS = ["U3a76953e63578ec8607297044ac54e5a"];
 // Server-owned channel for this LIFF app; configured overrides exclude the known wrong legacy value.
 const DEFAULT_LINE_LOGIN_CHANNEL_ID = '2012115245';
 const API_SECURITY_VERSION = 2;
-const ADMIN_API_ACTIONS = ['getCoachData', 'getPaymentSummary', 'getPricingPreview', 'getStudentProfile', 'getHistoricalBookingOptions', 'coachAddHistoricalBooking', 'coachRegisterMonthly', 'coachRegisterSingle', 'addSlot', 'deleteSlot', 'approveBooking', 'addLog', 'deleteBooking', 'getMonthlyLeaves', 'registerMonthlyLeave', 'arrangeMonthlyMakeup', 'cancelBooking', 'updateSlot', 'confirmCashPayment', 'addTeachingCoach', 'updateTeachingCoach', 'setStudentGroupPrices', 'addVenueExpense', 'updateVenueExpense', 'cancelVenueExpense'];
+const ADMIN_API_ACTIONS = ['getCoachData', 'getPaymentSummary', 'getPricingPreview', 'getStudentProfile', 'getHistoricalBookingOptions', 'coachAddHistoricalBooking', 'coachRegisterMonthly', 'coachRegisterSingle', 'addSlot', 'deleteSlot', 'approveBooking', 'addLog', 'deleteBooking', 'getMonthlyLeaves', 'registerMonthlyLeave', 'arrangeMonthlyMakeup', 'cancelBooking', 'updateSlot', 'confirmCashPayment', 'addTeachingCoach', 'updateTeachingCoach', 'setStudentGroupPrices', 'addStudentTuitionAdjustment', 'addVenueExpense', 'updateVenueExpense', 'cancelVenueExpense'];
 const MEMBER_API_ACTIONS = ['checkUser', 'registerUser', 'completeAccountRegistration', 'getSlots', 'getBookingQuote', 'bookClass', 'getStudentStats', 'updatePayment'];
 
 function authenticatedActor_(accessToken) {
@@ -97,7 +99,7 @@ function doPost(e) {
     // LINE 回傳的身分才是授權依據；不採信 lineId、isAdmin 或任何前端權限旗標。
     const actor = authorizeRequest_(payload);
     const writeActions = ["registerUser", "completeAccountRegistration", "bookClass", "coachRegisterMonthly", "coachRegisterSingle", "addSlot", "deleteSlot", "approveBooking", "updatePayment", "addLog", "deleteBooking", "registerMonthlyLeave", "arrangeMonthlyMakeup", "cancelBooking", "updateSlot", "confirmCashPayment", "addTeachingCoach", "updateTeachingCoach", "setStudentGroupPrices"];
-    if (writeActions.includes(action) || ['coachAddHistoricalBooking', 'getSlots', 'getCoachData', 'getPaymentSummary', 'addVenueExpense', 'updateVenueExpense', 'cancelVenueExpense'].includes(action)) {
+    if (writeActions.includes(action) || ['coachAddHistoricalBooking', 'getSlots', 'getCoachData', 'getPaymentSummary', 'addStudentTuitionAdjustment', 'addVenueExpense', 'updateVenueExpense', 'cancelVenueExpense'].includes(action)) {
       const candidate = LockService.getScriptLock();
       if (!candidate.tryLock(30000)) throw new Error("系統忙碌中，請稍後再試。");
       requestLock = candidate;
@@ -224,6 +226,10 @@ function doPost(e) {
 
     else if (action === 'getPaymentSummary') {
       result = { status: 'success', paymentSummary: paymentSummary_(ss, payload.month) };
+    }
+
+    else if (action === 'addStudentTuitionAdjustment') {
+      result = addStudentTuitionAdjustment_(ss, payload, actor);
     }
 
     else if (['addVenueExpense', 'updateVenueExpense', 'cancelVenueExpense'].includes(action)) {
@@ -957,11 +963,75 @@ function venueExpenseJSON_(row) {
   return { id: String(row[0]), date: date, location: String(row[2] || ''), amount: money_(row[3]), note: String(row[4] || ''), status: row[9], revision: String(row[11]) };
 }
 
+function tuitionAdjustmentJSON_(row) {
+  var month = row[1] instanceof Date ? taipeiMonth_(row[1]) : row[1];
+  if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !row[2] || typeof row[2] !== 'string' || typeof row[3] !== 'string' || !['increase', 'decrease'].includes(row[5])) throw new Error('學費調整紀錄格式異常，請聯絡管理員。');
+  var amount = money_(row[6]);
+  if (!(amount > 0)) throw new Error('學費調整金額需大於零。');
+  return { id: String(row[0]), month: month, lineId: row[2], studentId: row[3], name: safeSheetName_(row[4]), direction: row[5], amount: amount, signedAmount: row[5] === 'increase' ? amount : -amount, note: String(row[7] || ''), createdAt: row[8] instanceof Date ? row[8].toISOString() : String(row[8] || '') };
+}
+
+function tuitionAdjustmentRows_(ss) {
+  var sheet = ss.getSheetByName(SHEET_TUITION_ADJUSTMENTS), rows = sheet ? sheet.getDataRange().getValues() : [];
+  if (sheet && (!rows.length || TUITION_ADJUSTMENT_HEADERS.some(function(title, i) { return rows[0][i] !== title; }))) throw new Error('學費調整紀錄欄位不符，請聯絡管理員。');
+  var ids = new Set(), requests = new Set();
+  rows.slice(1).forEach(function(row) {
+    if (!row[0]) return;
+    if (ids.has(String(row[0])) || !row[10] || requests.has(String(row[10]))) throw new Error('學費調整編號或請求編號重複、缺漏，請聯絡管理員。');
+    ids.add(String(row[0])); requests.add(String(row[10]));
+    tuitionAdjustmentJSON_(row);
+  });
+  return { sheet: sheet, rows: rows };
+}
+
+function addStudentTuitionAdjustment_(ss, payload, actor) {
+  if (typeof payload.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(payload.month)) throw new Error('請選擇有效的調整月份。');
+  if (typeof payload.lineId !== 'string' || !payload.lineId || typeof payload.studentId !== 'string') throw new Error('請選擇要調整學費的學員。');
+  if (!['increase', 'decrease'].includes(payload.direction)) throw new Error('請選擇增加或減少學費。');
+  if (!['string', 'number'].includes(typeof payload.amount)) throw new Error('請填寫有效的學費調整金額。');
+  var amount = money_(payload.amount);
+  if (!(amount > 0)) throw new Error('學費調整金額需大於零。');
+  var note = payload.note == null ? '' : payload.note;
+  if (typeof note !== 'string' || note.trim().length > 1000 || /^[=+@-]/.test(note.trim()) || /[\u0000-\u001f\u007f]/.test(note)) throw new Error('請填寫有效的學費調整備註。');
+  note = note.trim();
+  if (typeof payload.requestId !== 'string' || !/^[a-zA-Z0-9-]{8,100}$/.test(payload.requestId)) throw new Error('請重新開啟學費調整表單後再送出。');
+  var data = tuitionAdjustmentRows_(ss), sheet = data.sheet;
+  var previous = data.rows.slice(1).find(function(row) { return row[10] === payload.requestId; });
+  if (previous) {
+    var item = tuitionAdjustmentJSON_(previous);
+    if (item.month !== payload.month || item.lineId !== payload.lineId || item.studentId !== payload.studentId || item.direction !== payload.direction || item.amount !== amount || item.note !== note) throw new Error('學費調整請求內容已變更，請重新開啟表單。');
+    return { status: 'success', studentTuitionAdjustmentVersion: 1, adjustment: item };
+  }
+  if (payload.month !== taipeiMonth_(new Date())) throw new Error('只能調整本月學費，請重新整理後再操作。');
+  var accounts = ss.getSheetByName(SHEET_USERS).getDataRange().getValues().slice(1).filter(function(row) { return String(row[0]) === payload.lineId; });
+  var students = accounts.length === 1 ? accountStudents_(accounts[0]).filter(function(student) { return String(student.id ?? '') === payload.studentId; }) : [];
+  if (students.length !== 1) throw new Error('找不到唯一的學員資料，請重新選擇學員。');
+  var row = [Utilities.getUuid(), payload.month, payload.lineId, payload.studentId, safeSheetName_(students[0].name), payload.direction, amount, note, new Date(), actor.lineId, payload.requestId];
+  if (!sheet) { sheet = ss.insertSheet(SHEET_TUITION_ADJUSTMENTS); sheet.appendRow(TUITION_ADJUSTMENT_HEADERS); }
+  var firstRow = sheet.getDataRange().getValues().length + 1;
+  try {
+    sheet.appendRow(row); SpreadsheetApp.flush();
+  } catch (error) {
+    for (var i = sheet.getDataRange().getValues().length; i >= firstRow; i--) sheet.deleteRow(i);
+    SpreadsheetApp.flush();
+    throw new Error('學費調整儲存失敗，請重新整理後再試。');
+  }
+  return { status: 'success', studentTuitionAdjustmentVersion: 1, adjustment: tuitionAdjustmentJSON_(row) };
+}
+
 function monthlyAccounting_(ss, summary, month) {
   var expenses = venueExpenseRows_(ss).rows.slice(1).filter(function(row) { return row[0] && row[9] === '有效'; }).map(venueExpenseJSON_).filter(function(item) { return item.date.slice(0, 7) === month; });
   var costs = expenses.reduce(function(sum, expense) { return sum + Math.round(expense.amount * 100); }, 0);
-  var tuition = Math.round(summary.monthlyTotal * 100);
-  return { ...summary, month: month, monthlyAccountingVersion: 1, monthlyTuitionTotal: tuition / 100, monthlyVenueCostTotal: costs / 100, monthlyTotal: (tuition - costs) / 100, venueExpenses: expenses.sort(function(a, b) { return b.date.localeCompare(a.date) || a.id.localeCompare(b.id); }) };
+  var adjustments = tuitionAdjustmentRows_(ss).rows.slice(1).filter(function(row) { return row[0]; }).map(tuitionAdjustmentJSON_);
+  var currentAdjustments = adjustments.filter(function(item) { return item.month === month; });
+  var adjustmentCents = currentAdjustments.reduce(function(sum, item) { return sum + Math.round(item.signedAmount * 100); }, 0);
+  var studentCents = new Map(Array.from(summary.studentTotals.entries()).map(function(entry) { return [entry[0], Math.round(entry[1] * 100)]; }));
+  adjustments.forEach(function(item) {
+    var key = studentPaymentKey_(item.lineId, item.studentId);
+    studentCents.set(key, (studentCents.get(key) || 0) + Math.round(item.signedAmount * 100));
+  });
+  var baseTuition = Math.round(summary.monthlyTotal * 100), tuition = baseTuition + adjustmentCents;
+  return { ...summary, studentTotals: new Map(Array.from(studentCents.entries()).map(function(entry) { return [entry[0], entry[1] / 100]; })), month: month, monthlyAccountingVersion: 1, studentTuitionAdjustmentVersion: 1, monthlyCourseTuitionTotal: baseTuition / 100, monthlyTuitionAdjustmentTotal: adjustmentCents / 100, tuitionAdjustments: currentAdjustments.reverse(), monthlyTuitionTotal: tuition / 100, monthlyVenueCostTotal: costs / 100, monthlyTotal: (tuition - costs) / 100, venueExpenses: expenses.sort(function(a, b) { return b.date.localeCompare(a.date) || a.id.localeCompare(b.id); }) };
 }
 
 function saveVenueExpense_(ss, payload, actor) {
