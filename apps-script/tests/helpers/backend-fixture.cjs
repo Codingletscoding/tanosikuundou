@@ -11,7 +11,7 @@ function fixture(options={}){
   '訓練日誌':[['時間','LINE_ID','姓名','日期','高遠','平抽','挑球','切球','小球','撲球','殺球','防守','組合','日誌','學生編號']],
   '授課教練':[['教練編號','教練姓名'],['teacher','測試教練']]
  };
- const sheet=name=>!rows[name]?null:{getDataRange:()=>({getValues:()=>rows[name].map(r=>r.slice())}),appendRow:row=>{assert(locked);if(name==='預約名單'&&++bookAppends===options.failBookingAppend)throw Error('append failed');rows[name].push(row.slice());},deleteRow:index=>{assert(locked);rows[name].splice(index-1,1);},getRange:(r,c)=>({setValue:value=>{assert(locked);rows[name][r-1][c-1]=value;},setValues:values=>{assert(locked);values.forEach((cells,y)=>cells.forEach((value,x)=>rows[name][r+y-1][c+x-1]=value));}})};
+ const sheet=name=>!rows[name]?null:{getDataRange:()=>({getValues:()=>rows[name].map(r=>r.slice())}),appendRow:row=>{assert(locked);if(name==='預約名單'&&++bookAppends===options.failBookingAppend)throw Error('append failed');rows[name].push(row.slice());},deleteRow:index=>{assert(locked);rows[name].splice(index-1,1);},insertRowAfter:index=>{assert(locked);rows[name].splice(index,0,[]);},getRange:(r,c)=>({setValue:value=>{assert(locked);rows[name][r-1][c-1]=value;},setValues:values=>{assert(locked);values.forEach((cells,y)=>cells.forEach((value,x)=>rows[name][r+y-1][c+x-1]=value));}})};
  const ss={getSheetByName:name=>{sheetReads++;return sheet(name);},insertSheet:name=>{assert(locked);assert(!rows[name]);rows[name]=[];return sheet(name);}};
  const now=Date.parse(options.now||'2026-11-09T12:00:00+08:00');
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}

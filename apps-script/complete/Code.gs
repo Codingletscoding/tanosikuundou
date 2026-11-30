@@ -209,7 +209,7 @@ function doPost(e) {
         }
         slots.push(slot);
       }
-      result = { status: "success", slots: slots, monthlyGroupTariffs: MONTHLY_GROUP_TARIFFS, monthlyUniformPricingVersion: 1, studentMonthlyPricingVersion: 1, studentGroupPricingVersion: 1, coachAccountPricingVersion: 1, coachSingleRegistrationVersion: 1, teachingCoachesVersion: 1, monthlySessionsVersion: 1, teachingCoaches: teachingCoaches };
+      result = { status: "success", slots: slots, monthlyGroupTariffs: MONTHLY_GROUP_TARIFFS, monthlyUniformPricingVersion: 1, studentMonthlyPricingVersion: 1, studentGroupPricingVersion: 1, coachAccountPricingVersion: 1, coachSingleRegistrationVersion: 1, teachingCoachesVersion: 1, monthlySessionsVersion: 1, slotDeletionVersion: 1, teachingCoaches: teachingCoaches };
     }
 
     else if (action === 'addTeachingCoach' || action === 'updateTeachingCoach') {
@@ -291,17 +291,9 @@ function doPost(e) {
     }
 
     else if (action === "deleteSlot") {
-      const sheetSlots = ss.getSheetByName(SHEET_SLOTS);
-      const data = sheetSlots.getDataRange().getValues();
-      for (let i = 1; i < data.length; i++) {
-        if (data[i][0] === payload.slotId) {
-          sheetSlots.deleteRow(i + 1);
-          break;
-        }
-      }
-      result = { status: "success" };
+      result = deleteEmptyCourse_(ss, payload.slotId);
     }
-    
+
     else if (action === "getCoachData") {
       cleanupEmptyCourses_(ss, Date.now());
       const sheetBookings = ss.getSheetByName(SHEET_BOOKINGS);
@@ -1355,6 +1347,33 @@ function cleanupEmptyCourses_(ss, now) {
   }
   if (deleted.length) SpreadsheetApp.flush();
   return { status: 'success', deletedSlotIds: deleted };
+}
+
+// Manual deletion keeps every booked course so its schedule remains available for history and accounting.
+// The request dispatcher holds the same ScriptLock used by booking writes.
+function deleteEmptyCourse_(ss, slotId) {
+  var sheet = ss.getSheetByName(SHEET_SLOTS);
+  var target = monthlyUniqueRow_(sheet, 0, slotId, '課程');
+  var bookings = ss.getSheetByName(SHEET_BOOKINGS);
+  if (!bookings) throw new Error('無法核對預約資料，未刪除課程。');
+  if (bookings.getDataRange().getValues().slice(1).some(function(row) { return String(row[1] || '') === slotId; })) throw new Error('此課程已有預約紀錄，無法刪除，以保留預約及付款資料。');
+  var leaves = ss.getSheetByName('請假補課');
+  if (leaves && leaves.getDataRange().getValues().slice(1).some(function(row) { return String(row[5] || '') === slotId || String(row[10] || '') === slotId; })) throw new Error('此課程有請假或補課關聯，無法刪除。');
+  var row = target.row, capacity = Number(row[5]), remaining = Number(row[6]);
+  if (row[5] === '' || row[5] == null || row[6] === '' || row[6] == null || typeof row[5] === 'boolean' || typeof row[6] === 'boolean' || !Number.isInteger(capacity) || capacity < 1 || !Number.isInteger(remaining) || remaining !== capacity) throw new Error('此課程已有名額被占用或名額資料異常，請先核對後再刪除。');
+  try {
+    sheet.deleteRow(target.index);
+    SpreadsheetApp.flush();
+  } catch (error) {
+    var stillExists = sheet.getDataRange().getValues().slice(1).some(function(item) { return String(item[0]) === slotId; });
+    if (!stillExists) {
+      sheet.insertRowAfter(target.index - 1);
+      sheet.getRange(target.index, 1, 1, row.length).setValues([row]);
+      SpreadsheetApp.flush();
+    }
+    throw new Error('課程刪除失敗，請重新整理後再試。');
+  }
+  return { status: 'success', slotDeletionVersion: 1, deletedSlotId: slotId };
 }
 
 function cleanupEmptyCoursesBeforeBooking_(ss, slotId) {

@@ -1800,7 +1800,7 @@
             return { leading, days, unparsed };
         };
 
-        const CoachCourseCalendar = ({ slots, bookings, members = [], onEdit }) => {
+        const CoachCourseCalendar = ({ slots, bookings, members = [], onEdit, onDelete, busy = false, deletingSlotId = null, canDelete = false }) => {
             const today = registrationToday();
             const [month, setMonth] = useState(today.slice(0, 7));
             const [selectedDate, setSelectedDate] = useState(today);
@@ -1817,6 +1817,8 @@
                     <h2 className="text-lg font-bold text-slate-800">&#x8ab2;&#x7a0b;&#x884c;&#x4e8b;&#x66c6;</h2>
                     <div className="flex flex-wrap gap-3 text-xs"><span className="text-sky-700">&#x5df2;&#x958b;&#x8ab2;&#x7a0b;</span><span className="text-amber-800">&#x5df2;&#x6709;&#x9810;&#x7d04;&#xff08;&#x542b;&#x5be9;&#x6838;&#x4e2d;&#xff09;</span></div>
                 </div>
+                <p className="mb-4 text-xs text-slate-600">&#x50c5;&#x672a;&#x6709;&#x9810;&#x7d04;&#x7d00;&#x9304;&#x3001;&#x672a;&#x5360;&#x7528;&#x540d;&#x984d;&#x4e14;&#x7121;&#x8acb;&#x5047;&#xff0f;&#x88dc;&#x8ab2;&#x95dc;&#x806f;&#x7684;&#x8ab2;&#x7a0b;&#x53ef;&#x522a;&#x9664;&#x3002;</p>
+                {!canDelete && <p role="status" className="mb-4 text-sm text-amber-900">&#x522a;&#x9664;&#x529f;&#x80fd;&#x5c1a;&#x672a;&#x555f;&#x7528;&#xff0c;&#x8acb;&#x66f4;&#x65b0;&#x5f8c;&#x53f0;&#x670d;&#x52d9;&#x5f8c;&#x518d;&#x8a66;&#x3002;</p>}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
                     <div className="min-w-0">
                         <div className="flex items-center justify-between gap-2 mb-3">
@@ -1848,7 +1850,10 @@
                                     <h5 className="font-bold text-slate-700">&#x9810;&#x7d04;&#x5b78;&#x54e1;&#x66b1;&#x7a31;&#xff08;{orders.length} &#x4eba;&#xff09;</h5>
                                     <ul className="space-y-2 mt-2">{orders.map((booking, index) => <li key={`${booking.bookingId || 'legacy'}-${index}`} className="flex flex-wrap justify-between gap-2 border-t pt-2"><span className="font-medium text-slate-800 break-words min-w-0">{coachCalendarStudentNickname(booking, members)}</span><span className="text-xs text-slate-500">{booking.status}</span></li>)}</ul>
                                 </div>}
-                                <button type="button" onClick={() => onEdit(slot)} className="text-sm text-blue-700 font-bold mt-3 px-3 py-2 bg-white border border-blue-100 rounded-lg">&#x7de8;&#x8f2f;&#x8ab2;&#x7a0b;</button>
+                                <div className="mt-3 flex flex-wrap gap-2">
+                                    <button type="button" disabled={busy} onClick={() => onEdit(slot)} className="text-sm text-blue-700 font-bold px-3 py-2 bg-white border border-blue-100 rounded-lg disabled:opacity-50">&#x7de8;&#x8f2f;&#x8ab2;&#x7a0b;</button>
+                                    <button type="button" disabled={busy || !canDelete} onClick={() => onDelete(slot)} className="text-sm text-red-700 font-bold px-3 py-2 bg-red-50 border border-red-200 rounded-lg disabled:opacity-50">{deletingSlotId === slot.id ? '\u522a\u9664\u4e2d...' : '\u522a\u9664\u8ab2\u7a0b'}</button>
+                                </div>
                             </article>)}
                         </div>}
                     </div>
@@ -1954,6 +1959,7 @@
           const [members, setMembers] = useState([]);
           const [slots, setSlots] = useState([]);
           const [supportsSingleRegistration, setSupportsSingleRegistration] = useState(false);
+          const [supportsSlotDeletion, setSupportsSlotDeletion] = useState(false);
           const [monthlyTariffs, setMonthlyTariffs] = useState(null);
           const [teachingCoaches, setTeachingCoaches] = useState([]);
           const [supportsTeachingCoaches, setSupportsTeachingCoaches] = useState(false);
@@ -1963,6 +1969,9 @@
           const [showMonthlyLeave, setShowMonthlyLeave] = useState(false);
           const [editingSlot, setEditingSlot] = useState(null);
           const cancellingRef = React.useRef(false);
+          const deletingSlotRef = React.useRef(false);
+          const [deletingSlotId, setDeletingSlotId] = useState(null);
+          const [slotDeletionMessage, setSlotDeletionMessage] = useState('');
           const bookingsPanelRef = React.useRef(null);
           const studentGroupsRef = React.useRef(new Map());
           const bookingGroups = React.useMemo(() => groupCoachBookings(bookings, members), [bookings, members]);
@@ -2014,6 +2023,7 @@
                 onBookingsLoaded(bRes.bookings || [], bRes.members || []);
                 setSlots((sRes.slots || []).filter(s => s.id && s.title && s.date));
                 setSupportsSingleRegistration(sRes.coachSingleRegistrationVersion === 1);
+                setSupportsSlotDeletion(sRes.slotDeletionVersion === 1);
                 setMonthlyTariffs(sRes.monthlyUniformPricingVersion === 1 ? sRes.monthlyGroupTariffs : null);
                 onPaymentsChanged();
             }).catch(error => { setDataError(error.message); throw error; });
@@ -2093,12 +2103,21 @@
             finally { cancellingRef.current = false; setLoading(false); }
           };
 
-          const handleDeleteSlot = async (slotId, title, dateStr) => {
-            if (!confirm(`\u78ba\u5b9a\u8981\u522a\u9664\u9019\u5802\u8ab2\u55ce\uff1f\n\n${title} (${dateStr})\n\n\u26a0\ufe0f \u6b64\u64cd\u4f5c\u7121\u6cd5\u5fa9\u539f\u3002`)) return;
-            setLoading(true);
-            const result = await fetchAPI({ action: 'deleteSlot', slotId: slotId });
-            if (result.status !== 'success') alert(result.message || '\u8ab2\u7a0b\u522a\u9664\u5931\u6557');
-            fetchData().catch(() => {}); setLoading(false);
+          const handleDeleteSlot = async slot => {
+            if (loading || deletingSlotRef.current || !supportsSlotDeletion || !slot?.id) return;
+            const title = /^\[\u5c08\u5c6c\u6559\u7df4\u8ab2\]/.test(slot.title) ? '\u6559\u7df4\u958b\u653e\u6642\u6bb5' : slot.title;
+            const monthlyNotice = /^\[\u6708\u7e73/.test(slot.title) ? '\n\u9019\u6703\u522a\u9664\u6574\u9580\u6708\u7e73\u8ab2\u7a0b\u7684\u6240\u6709\u65e5\u671f\uff1b\u5982\u53ea\u9700\u4fee\u6539\u55ae\u5802\uff0c\u8acb\u4f7f\u7528\u7de8\u8f2f\u8ab2\u7a0b\u3002' : '';
+            if (!confirm(`\u78ba\u5b9a\u8981\u522a\u9664\u9019\u9580\u8ab2\u7a0b\u55ce\uff1f\n\n${title}\n\u65e5\u671f\uff1a${slot.date}\n\u6642\u6bb5\uff1a${slot.time}${monthlyNotice}\n\n\u6b64\u64cd\u4f5c\u7121\u6cd5\u5fa9\u539f\u3002`)) return;
+            deletingSlotRef.current = true; setDeletingSlotId(slot.id); setLoading(true); setSlotDeletionMessage('');
+            let deleted = false;
+            try {
+                const result = await fetchAPI({ action: 'deleteSlot', slotId: String(slot.id) });
+                if (!result || result.status !== 'success' || result.slotDeletionVersion !== 1 || String(result.deletedSlotId) !== String(slot.id)) throw new Error(result?.message || '\u8ab2\u7a0b\u522a\u9664\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002');
+                deleted = true;
+                await fetchData();
+                setSlotDeletionMessage('\u8ab2\u7a0b\u5df2\u522a\u9664\uff0c\u884c\u4e8b\u66c6\u8207\u5df2\u958b\u8ab2\u7a0b\u5217\u8868\u5df2\u66f4\u65b0\u3002');
+            } catch (error) { alert(deleted ? '\u8ab2\u7a0b\u5df2\u522a\u9664\uff0c\u4f46\u91cd\u65b0\u8b80\u53d6\u5931\u6557\uff0c\u8acb\u91cd\u65b0\u6574\u7406\u9801\u9762\u3002' : error.message); }
+            finally { deletingSlotRef.current = false; setDeletingSlotId(null); setLoading(false); }
           };
 
           const [deletingBookingId, setDeletingBookingId] = useState(null);
@@ -2174,7 +2193,8 @@
           return (
             <div className="space-y-6 md:space-y-8">
               {dataError && <div role="alert" className="bg-red-50 text-red-800 rounded-xl p-4"><p>{dataError}</p><button type="button" onClick={() => fetchData().catch(() => {})} className="border rounded-lg px-3 py-2 mt-2">&#x91cd;&#x65b0;&#x8b80;&#x53d6;&#x8ab2;&#x7a0b;</button></div>}
-              <CoachCourseCalendar slots={slots} bookings={bookings} members={members} onEdit={setEditingSlot} />
+              {slotDeletionMessage && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">{slotDeletionMessage}</p>}
+              <CoachCourseCalendar slots={slots} bookings={bookings} members={members} onEdit={setEditingSlot} onDelete={handleDeleteSlot} busy={loading} deletingSlotId={deletingSlotId} canDelete={supportsSlotDeletion} />
               <TeachingCoachesManager coaches={teachingCoaches} enabled={supportsTeachingCoaches} onSuccess={fetchData} />
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                 <CoachGroupRegistration kind="single" members={members} slots={slots} onSuccess={fetchData} enabled={supportsSingleRegistration} />
@@ -2294,6 +2314,7 @@
 
                 <div className="coach-results min-w-0 col-span-1 md:col-span-2 space-y-6 md:space-y-8">
                     <CoachDisclosure title="&#x5df2;&#x958b;&#x8ab2;&#x7a0b;&#x8207;&#x6642;&#x6bb5;" sectionId="courses" className="bg-white p-4 md:p-8 rounded-2xl shadow-sm border w-full overflow-hidden">
+                        <p className="mb-3 text-xs text-slate-600">&#x50c5;&#x672a;&#x6709;&#x9810;&#x7d04;&#x7d00;&#x9304;&#x3001;&#x672a;&#x5360;&#x7528;&#x540d;&#x984d;&#x4e14;&#x7121;&#x8acb;&#x5047;&#xff0f;&#x88dc;&#x8ab2;&#x95dc;&#x806f;&#x7684;&#x8ab2;&#x7a0b;&#x53ef;&#x522a;&#x9664;&#x3002;</p>
                         <p className="text-sm font-bold text-gray-500 mb-3">&#x5171; {slots.length} &#x5802;</p>
                         <div className="mobile-list-wrap overflow-x-auto max-h-[400px] overflow-y-auto">
                           <table className="mobile-card-table w-full min-w-max text-left text-sm md:text-base whitespace-nowrap">
@@ -2310,7 +2331,7 @@
                                     <td data-label="&#x8ab2;&#x7a0b;&#x540d;&#x7a31;" className="p-3 md:p-4"><span className="font-bold text-gray-800">{isCoach ? '\u6559\u7df4\u958b\u653e\u6642\u6bb5' : s.title}</span>{s.monthlySessions ? <MonthlySessionSummary slot={s} /> : <span className="block text-xs text-slate-500 mt-1 whitespace-normal break-words">&#x6388;&#x8ab2;&#x6559;&#x7df4;&#xff1a;{s.teachingCoachName || '\u672a\u6307\u5b9a'}</span>}</td>
                                     <td data-label="&#x65e5;&#x671f;/&#x6642;&#x9593;" className="p-3 md:p-4 text-gray-500">{s.date} <br/><span className="text-xs md:text-sm">{s.time} &#x2022; {displayLoc}</span></td>
                                     <td data-label="&#x9032;&#x5ea6;" className="p-3 md:p-4 text-center"><span className={`px-3 py-1 rounded-full font-bold text-xs md:text-sm ${isFull ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-700'}`}>{booked}/{s.capacity}</span></td>
-                                    <td data-label="&#x64cd;&#x4f5c;" className="p-3 md:p-4 text-center"><div className="flex flex-wrap justify-center gap-2"><button onClick={() => setEditingSlot(s)} className="bg-blue-50 text-blue-700 font-bold px-4 py-2 rounded-lg">&#x7de8;&#x8f2f;</button><button onClick={() => handleDeleteSlot(s.id, s.title, s.date)} className="text-red-600 hover:text-red-800 font-bold text-sm bg-red-50 hover:bg-red-100 px-4 py-2 rounded-lg active:scale-95 transition">&#x522a;&#x9664;</button></div></td>
+                                    <td data-label="&#x64cd;&#x4f5c;" className="p-3 md:p-4 text-center"><div className="flex flex-wrap justify-center gap-2"><button type="button" disabled={loading} onClick={() => setEditingSlot(s)} className="disabled:opacity-50 bg-blue-50 text-blue-700 font-bold px-4 py-2 rounded-lg">&#x7de8;&#x8f2f;</button><button type="button" disabled={loading || !supportsSlotDeletion} onClick={() => handleDeleteSlot(s)} className="disabled:opacity-50 text-red-600 hover:text-red-800 font-bold text-sm bg-red-50 hover:bg-red-100 px-4 py-2 rounded-lg active:scale-95 transition">{deletingSlotId === s.id ? '\u522a\u9664\u4e2d...' : '\u522a\u9664\u8ab2\u7a0b'}</button></div></td>
                                   </tr>
                                 )
                               })}
