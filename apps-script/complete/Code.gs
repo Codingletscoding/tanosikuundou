@@ -189,19 +189,7 @@ function doPost(e) {
       const groupPriceData = studentGroupPriceData_(ss);
       const slots = [];
       for (let i = 1; i < data.length; i++) {
-        const slot = {
-          id: data[i][0], title: data[i][1], date: data[i][2], time: data[i][3], location: data[i][4],
-          capacity: data[i][5], remaining: data[i][6],
-          teachingCoachId: data[0][12] === SLOT_TEACHING_COACH_HEADER ? String(data[i][12] || '') : '',
-          teachingCoachName: data[0][12] === SLOT_TEACHING_COACH_HEADER ? (coachNames.get(String(data[i][12] || '')) || '') : '',
-          prices: { 1: data[i][7], 2: data[i][8], 3: data[i][9], 4: data[i][10], 5: data[i][11] }
-        };
-        slot.availableLocations = privateLocations_(data[i]);
-        if (/^\[月繳/.test(String(slot.title).trim())) {
-          slot.monthlyTariff = monthlySlotTariff_(data[0][13] === SLOT_MONTHLY_SESSIONS_HEADER ? data[i] : data[i].slice(0, 13));
-          slot.monthlySessionsVersion = 1;
-          slot.monthlySessions = monthlySessions_(data[i], data[0]).map(function(session) { return { ...session, teachingCoachName: coachNames.get(session.teachingCoachId) || '' }; });
-        }
+        const slot = slotFromRow_(data[i], data[0], coachNames);
         if (account) slot.priceQuote = bookingQuote_(ss, { lineId: payload.lineId, slotId: String(data[i][0]) }, actor, true, data[i], account, groupPriceData, data[0]);
         if (!actor.isAdmin) {
           delete slot.prices;
@@ -209,7 +197,7 @@ function doPost(e) {
         }
         slots.push(slot);
       }
-      result = { status: "success", slots: slots, monthlyGroupTariffs: MONTHLY_GROUP_TARIFFS, monthlyUniformPricingVersion: 1, studentMonthlyPricingVersion: 1, studentGroupPricingVersion: 1, coachAccountPricingVersion: 1, coachSingleRegistrationVersion: 1, teachingCoachesVersion: 1, monthlySessionsVersion: 1, slotDeletionVersion: 1, teachingCoaches: teachingCoaches };
+      result = { status: "success", slots: slots, slotBatchVersion: 1, monthlyGroupTariffs: MONTHLY_GROUP_TARIFFS, monthlyUniformPricingVersion: 1, studentMonthlyPricingVersion: 1, studentGroupPricingVersion: 1, coachAccountPricingVersion: 1, coachSingleRegistrationVersion: 1, teachingCoachesVersion: 1, monthlySessionsVersion: 1, slotDeletionVersion: 1, teachingCoaches: teachingCoaches };
     }
 
     else if (action === 'addTeachingCoach' || action === 'updateTeachingCoach') {
@@ -277,17 +265,7 @@ function doPost(e) {
     }
 
     else if (action === "addSlot") {
-      const coach = requireTeachingCoach_(ss, payload.teachingCoachId);
-      const sheet = ss.getSheetByName(SHEET_SLOTS);
-      normalizeMonthlySlotPrices_(payload, true);
-      validateNewSlot_(payload);
-      accountReserveColumn_(sheet, 13, SLOT_TEACHING_COACH_HEADER);
-      const newId = Utilities.getUuid();
-      sheet.appendRow([
-        newId, payload.title.trim(), payload.date, payload.time, payload.location.trim(), Number(payload.capacity), Number(payload.capacity),
-        money_(payload.prices[1]), money_(payload.prices[2]), money_(payload.prices[3]), money_(payload.prices[4]), money_(payload.prices[5]), coach.id
-      ]);
-      result = { status: "success" };
+      result = addSlots_(ss, payload);
     }
 
     else if (action === "deleteSlot") {
@@ -673,6 +651,25 @@ function privateLocations_(row) {
   return Array.from(new Set((location.indexOf('coach_loc:') === 0 ? location.slice(10).split(',') : [location]).map(function(value) { return value.trim(); }).filter(Boolean)));
 }
 
+function slotFromRow_(row, headers, coachNames) {
+  const teachingCoachId = headers[12] === SLOT_TEACHING_COACH_HEADER ? String(row[12] || '') : '';
+  const slot = {
+    id: row[0], title: row[1], date: row[2], time: row[3], location: row[4],
+    capacity: row[5], remaining: row[6], teachingCoachId: teachingCoachId,
+    teachingCoachName: coachNames.get(teachingCoachId) || '',
+    prices: { 1: row[7], 2: row[8], 3: row[9], 4: row[10], 5: row[11] },
+    availableLocations: privateLocations_(row)
+  };
+  if (/^\[月繳/.test(String(slot.title).trim())) {
+    slot.monthlyTariff = monthlySlotTariff_(headers[13] === SLOT_MONTHLY_SESSIONS_HEADER ? row : row.slice(0, 13));
+    slot.monthlySessionsVersion = 1;
+    slot.monthlySessions = monthlySessions_(row, headers).map(session => ({
+      ...session, teachingCoachName: coachNames.get(session.teachingCoachId) || ''
+    }));
+  }
+  return slot;
+}
+
 function bookingQuote_(ss, payload, actor, forDisplay, suppliedSlot, suppliedAccount, suppliedGroupPrices, suppliedSlotHeaders) {
   var account = suppliedAccount || accountFor_(ss, payload.lineId);
   if (!account) throw new Error('找不到帳號學生資料，請重新登入。');
@@ -746,10 +743,72 @@ function validateNewSlot_(payload) {
   var dates = emptyCourseDates_(payload.date);
   if (!dates.length) throw new Error('請填寫有效的完整上課日期。');
   var times = String(payload.time || '').match(/^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/);
-  if (!times || monthlyStart_(dates[0], times[2]).getTime() <= monthlyStart_(dates[0], times[1]).getTime()) throw new Error('上課時間格式不正確。');
+  var duration = times ? monthlyStart_(dates[0], times[2]).getTime() - monthlyStart_(dates[0], times[1]).getTime() : 0;
+  if (duration <= 0) throw new Error('上課時間格式不正確。');
   if (!Number.isInteger(Number(payload.capacity)) || Number(payload.capacity) < 1) throw new Error('總名額至少為 1。');
-  if (/^\[專屬教練課\]/.test(payload.title) && (Number(payload.capacity) !== 1 || monthlyStart_(dates[0], times[2]).getTime() - monthlyStart_(dates[0], times[1]).getTime() !== 3600000)) throw new Error('專屬教練時段限一小時、一個名額。');
+  if (/^\[專屬教練課\]/.test(payload.title.trim()) && (Number(payload.capacity) !== 1 || duration !== 3600000)) throw new Error('專屬教練時段限一小時、一個名額。');
   [1, 2, 3, 4, 5].forEach(function(level) { money_(payload.prices && payload.prices[level]); });
+}
+
+function privateSlotTimeKey_(time) {
+  const match = String(time).trim().match(/^(\d{1,2}):(\d{2})\s*[-~～–—]\s*(\d{1,2}):(\d{2})$/);
+  return match ? [Number(match[1]), match[2], Number(match[3]), match[4]].join(':') : '';
+}
+
+// Called with the script lock so checking existing private slots and writing new rows happen together.
+function addSlots_(ss, payload) {
+  const coach = requireTeachingCoach_(ss, payload.teachingCoachId);
+  const sheet = ss.getSheetByName(SHEET_SLOTS);
+  const isPrivate = /^\[專屬教練課\]/.test(String(payload.title || '').trim());
+  const isBatch = payload.times !== undefined;
+  const times = isBatch ? payload.times : [payload.time];
+  if (isBatch && (!isPrivate || !Array.isArray(times) || times.length < 1 || times.length > 23 ||
+      times.some(time => typeof time !== 'string') || emptyCourseDates_(payload.date).length !== 1)) {
+    throw new Error('批次上架限同一天的 1 至 23 個教練時段。');
+  }
+  const rows = times.map(time => {
+    const slot = { ...payload, time: time };
+    normalizeMonthlySlotPrices_(slot, true);
+    validateNewSlot_(slot);
+    const capacity = Number(slot.capacity);
+    return [Utilities.getUuid(), slot.title.trim(), slot.date, slot.time, slot.location.trim(), capacity, capacity,
+      ...[1, 2, 3, 4, 5].map(level => money_(slot.prices[level])), coach.id];
+  });
+
+  const existing = sheet.getDataRange().getValues();
+  const headers = existing[0].slice();
+  if (isPrivate) {
+    const dates = emptyCourseDates_(payload.date);
+    const timeKeys = new Set(times.map(privateSlotTimeKey_));
+    if (timeKeys.size !== times.length) throw new Error('本次送出的教練時段有重複。');
+    if (headers[12] === SLOT_TEACHING_COACH_HEADER && existing.slice(1).some(row =>
+      row[0] && String(row[12]) === coach.id && /^\[專屬教練課\]/.test(String(row[1]).trim()) &&
+      timeKeys.has(privateSlotTimeKey_(row[3])) && emptyCourseDates_(row[2]).some(date => dates.includes(date))
+    )) throw new Error('此日期已有相同的教練時段。');
+  }
+
+  headers[12] = SLOT_TEACHING_COACH_HEADER;
+  const coachNames = new Map([[coach.id, coach.name]]);
+  const slots = rows.map(row => slotFromRow_(row, headers, coachNames));
+  accountReserveColumn_(sheet, 13, SLOT_TEACHING_COACH_HEADER, existing);
+  if (rows.length === 1) {
+    sheet.appendRow(rows[0]);
+    SpreadsheetApp.flush();
+  } else {
+    const lastRow = existing.length;
+    const maxRows = sheet.getMaxRows();
+    if (lastRow + rows.length > maxRows) sheet.insertRowsAfter(maxRows, lastRow + rows.length - maxRows);
+    const range = sheet.getRange(lastRow + 1, 1, rows.length, rows[0].length);
+    try {
+      range.setValues(rows);
+      SpreadsheetApp.flush();
+    } catch (error) {
+      range.clearContent();
+      SpreadsheetApp.flush();
+      throw error;
+    }
+  }
+  return { status: 'success', slots: slots };
 }
 
 // Monthly orders are bundles: completion belongs to a student, booking and session date.
@@ -1527,8 +1586,7 @@ function validateRegistrationProfile_(payload) {
   });
 }
 
-function accountReserveColumn_(sheet, column, title) {
-  const rows = sheet.getDataRange().getValues();
+function accountReserveColumn_(sheet, column, title, rows = sheet.getDataRange().getValues()) {
   if (rows[0][column - 1] && rows[0][column - 1] !== title) throw new Error('工作表第 ' + column + ' 欄已有其他用途，請先確認欄位。');
   if (!rows[0][column - 1]) {
     if (rows.slice(1).some(row => row[column - 1] !== '' && row[column - 1] != null)) throw new Error('新增學生欄位已有資料，請先確認欄位標題。');

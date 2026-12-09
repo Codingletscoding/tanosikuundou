@@ -4,6 +4,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const source = fs.readFileSync(path.join(__dirname, '../complete/Code.gs'), 'utf8');
 function fixture(options = {}) {
   let sequence = 0, locked = false, locks = 0, failWrite = !!options.failWrite;
+  let maxRows = options.maxRows || 100, batchWrites = 0;
   const rows = {
     '可用時段': [['headers'], ['legacy', '團課', '2026-12-01 (週二)', '19:00 - 21:00', '場地', 5, 5, 300, 294, 285, 270, 264]],
     '預約名單': [['headers']], '會員資料': [['headers']], '訓練日誌': [['headers']]
@@ -13,13 +14,21 @@ function fixture(options = {}) {
     getDataRange: () => ({getValues: () => rows[name].map(row => row.slice())}),
     appendRow: row => { assert(locked); rows[name].push(row.slice()); },
     deleteRow: index => { assert(locked); rows[name].splice(index - 1, 1); },
+    getMaxRows: () => maxRows,
+    insertRowsAfter: (row, count) => { assert(locked); assert.equal(row, maxRows); maxRows += count; },
     getRange: (r, c) => ({
       setValue: value => { assert(locked); rows[name][r - 1][c - 1] = value; },
       setValues: values => {
         assert(locked);
-        values.forEach((cells, y) => cells.forEach((value, x) => { rows[name][r + y - 1][c + x - 1] = value; }));
+        if (values.length > 1) batchWrites++;
+        assert(r + values.length - 1 <= maxRows);
+        values.forEach((cells, y) => {
+          const row = rows[name][r + y - 1] ||= [];
+          cells.forEach((value, x) => { row[c + x - 1] = value; });
+        });
         if (name === '可用時段' && failWrite) { failWrite = false; throw Error('write failed after partial update'); }
-      }
+      },
+      clearContent: () => { assert(locked); rows[name].splice(r - 1); }
     })
   };
   const ss = {getSheetByName: sheet, insertSheet: name => { assert(locked); assert(!rows[name]); rows[name] = []; return sheet(name); }};
@@ -37,7 +46,7 @@ function fixture(options = {}) {
   const add = name => run({action: 'addTeachingCoach', name});
   const slotPayload = extra => ({action: 'addSlot', title: '團課', date: '2026-12-01 (週二)', time: '19:00 - 21:00', location: '場地', capacity: 5, prices: {1:300,2:294,3:285,4:270,5:264}, ...extra});
   const edit = extra => run({...slotPayload(), action: 'updateSlot', slotId: 'legacy', ...extra});
-  return {rows, context, run, add, edit, slotPayload, state: () => ({locked, locks})};
+  return {rows, context, run, add, edit, slotPayload, state: () => ({locked, locks, batchWrites, maxRows})};
 }
 test('legacy course reads need no new sheet, and disclose no unrelated custom column', () => {
   const f = fixture(); f.rows['可用時段'][0][12] = '原有自訂欄'; f.rows['可用時段'][1][12] = 'secret';
@@ -120,8 +129,66 @@ test('a failed course write restores all original fields including its instructo
 });
 test('single, monthly and independent private hours retain the selected instructor', () => {
   const f=fixture(),coach=f.add('王').coach;
+  const created = [];
   for(const title of ['單堂團課','[月繳4堂] 團課','[專屬教練課] 1v1:1000|1v2:1500']){
-    assert.equal(f.run(f.slotPayload({title,teachingCoachId:coach.id,...(title.startsWith('[月繳')?{date:'2026年 12/1, 12/8, 12/15, 12/22'}:{}),...(title.startsWith('[專屬教練課]')?{time:'19:00 - 20:00',capacity:1}:{})})).status,'success');
+    const result = f.run(f.slotPayload({title,teachingCoachId:coach.id,...(title.startsWith('[月繳')?{date:'2026年 12/1, 12/8, 12/15, 12/22'}:{}),...(title.startsWith('[專屬教練課]')?{time:'19:00 - 20:00',capacity:1}:{})}));
+    assert.equal(result.status, 'success');
+    created.push(...result.slots);
   }
-  assert.ok(f.run({action:'getSlots'}).slots.slice(1).every(slot=>slot.teachingCoachId===coach.id&&slot.teachingCoachName===coach.name));
+  const read = f.run({action:'getSlots'});
+  assert.equal(read.slotBatchVersion, 1);
+  assert.deepEqual(read.slots.slice(1), created);
+  assert.ok(created.every(slot=>slot.teachingCoachId===coach.id&&slot.teachingCoachName===coach.name));
+});
+
+const privateHours = {
+  title: '[專屬教練課] 1v1:1000|1v2:1500',
+  location: 'coach_loc:場地A,場地B',
+  capacity: 1,
+  time: undefined,
+  times: ['08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00']
+};
+
+test('batch creates independent private hours with one lock and one sheet write', () => {
+  const f = fixture({maxRows: 3});
+  const coach = f.add('王').coach;
+  const before = f.state();
+  const result = f.run(f.slotPayload({...privateHours, teachingCoachId: coach.id}));
+  assert.equal(result.status, 'success');
+  assert.deepEqual(f.state(), {locked: false, locks: before.locks + 1, batchWrites: 1, maxRows: 5});
+  assert.deepEqual(result.slots.map(slot => slot.time), privateHours.times);
+  assert.equal(new Set(result.slots.map(slot => slot.id)).size, privateHours.times.length);
+  for (const slot of result.slots) {
+    assert.equal(slot.teachingCoachName, '王');
+    assert.equal(slot.remaining, 1);
+    assert.deepEqual(slot.availableLocations, ['場地A', '場地B']);
+  }
+});
+
+test('batch rejects an occupied hour, repeated or invalid hours before writing any rows', () => {
+  const f = fixture();
+  const coach = f.add('王').coach;
+  assert.equal(f.run(f.slotPayload({...privateHours, times: undefined, time: '9:00-10:00', teachingCoachId: coach.id})).status, 'success');
+  const before = JSON.stringify(f.rows['可用時段']);
+  for (const times of [privateHours.times, ['08:00 - 09:00', '8:00-9:00'], ['08:00 - 09:00', '10:00 - 12:00'], []]) {
+    assert.equal(f.run(f.slotPayload({...privateHours, times, teachingCoachId: coach.id})).status, 'error');
+    assert.equal(JSON.stringify(f.rows['可用時段']), before);
+  }
+  assert.equal(f.state().batchWrites, 0);
+  const otherCoach = f.add('李').coach;
+  const payload = f.slotPayload({...privateHours, teachingCoachId: otherCoach.id});
+  assert.equal(f.run(payload).status, 'success');
+  assert.equal(f.run(payload).status, 'error');
+});
+
+test('a failed batch write rolls back all new rows and can be retried', () => {
+  const f = fixture({failWrite: true});
+  const coach = f.add('王').coach;
+  f.rows['可用時段'][0][12] = '授課教練編號';
+  const before = JSON.stringify(f.rows['可用時段']);
+  const payload = f.slotPayload({...privateHours, teachingCoachId: coach.id});
+  assert.equal(f.run(payload).status, 'error');
+  assert.equal(JSON.stringify(f.rows['可用時段']), before);
+  assert.equal(f.state().locked, false);
+  assert.equal(f.run(payload).status, 'success');
 });

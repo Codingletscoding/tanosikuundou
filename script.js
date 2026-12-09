@@ -1990,6 +1990,10 @@
           }, [showPendingReview, bookingGroups, onPendingReviewShown]);
 
           const addingSlotsRef = React.useRef(false);
+          const slotRequest = React.useRef(0);
+          const [supportsSlotBatch, setSupportsSlotBatch] = useState(false);
+          const [slotSubmission, setSlotSubmission] = useState(null);
+          const [slotRefreshFailed, setSlotRefreshFailed] = useState(false);
           let coachHours = [], coachHoursError = '';
           if (form.mode === 'coach') {
             try { coachHours = splitCoachHours(form.startTime, form.endTime); }
@@ -2012,19 +2016,35 @@
             return () => { pricingRequest.current++; };
           }, [form.mode, form.startTime, form.endTime, form.date]);
 
+          const applySlotData = (result, request) => {
+            if (request !== slotRequest.current) return;
+            setTeachingCoaches(result.teachingCoaches || []);
+            setSupportsTeachingCoaches(result.teachingCoachesVersion === 1);
+            setSupportsSlotBatch(result.slotBatchVersion === 1);
+            setSupportsSlotDeletion(result.slotDeletionVersion === 1);
+            setSlots((result.slots || []).filter(slot => slot.id && slot.title && slot.date));
+            setSupportsSingleRegistration(result.coachSingleRegistrationVersion === 1);
+            setMonthlyTariffs(result.monthlyUniformPricingVersion === 1 ? result.monthlyGroupTariffs : null);
+            setSlotRefreshFailed(false);
+          };
+
+          const refreshPublishedSlots = async () => {
+            const request = ++slotRequest.current;
+            const result = await fetchAPI({ action: 'getSlots' });
+            if (request !== slotRequest.current) return;
+            if (result.status === 'success' && Array.isArray(result.slots)) applySlotData(result, request);
+            else setSlotRefreshFailed(true);
+          };
+
           const fetchData = () => {
+            const request = ++slotRequest.current;
             return Promise.all([fetchAPI({ action: 'getCoachData' }), fetchAPI({ action: 'getSlots' })]).then(([bRes, sRes]) => {
                 if (bRes.status !== 'success' || sRes.status !== 'success') throw new Error(bRes.message || sRes.message || '\u8b80\u53d6\u6392\u8ab2\u8cc7\u6599\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002');
                 setDataError('');
-                setTeachingCoaches(sRes.teachingCoaches || []);
-                setSupportsTeachingCoaches(sRes.teachingCoachesVersion === 1);
+                applySlotData(sRes, request);
                 setBookings(bRes.bookings || []);
                 setMembers(bRes.members || []);
                 onBookingsLoaded(bRes.bookings || [], bRes.members || []);
-                setSlots((sRes.slots || []).filter(s => s.id && s.title && s.date));
-                setSupportsSingleRegistration(sRes.coachSingleRegistrationVersion === 1);
-                setSupportsSlotDeletion(sRes.slotDeletionVersion === 1);
-                setMonthlyTariffs(sRes.monthlyUniformPricingVersion === 1 ? sRes.monthlyGroupTariffs : null);
                 onPaymentsChanged();
             }).catch(error => { setDataError(error.message); throw error; });
           };
@@ -2037,7 +2057,7 @@
 
           const handleAddSlot = async (e) => {
             e.preventDefault();
-            if (addingSlotsRef.current) return;
+            if (loading || addingSlotsRef.current) return;
             if (!supportsTeachingCoaches || !teachingCoaches.some(coach => coach.id === form.teachingCoachId)) { alert('\u8acb\u5148\u65b0\u589e\u4e26\u9078\u64c7\u6388\u8ab2\u6559\u7df4\u3002'); return; }
             const accessToken = typeof liff !== 'undefined' ? liff.getAccessToken() : null;
             if (!accessToken) { alert('\u8acb\u91cd\u65b0\u767b\u5165 LINE\u3002'); return; }
@@ -2055,23 +2075,40 @@
                     finalLocation = `coach_loc:${allowedLocations.join(',')}`;
                 }
             } catch (error) { alert(error.message); return; }
-            addingSlotsRef.current = true; setLoading(true);
-            const created = [];
+            addingSlotsRef.current = true;
+            setLoading(true);
+            setSlotSubmission({ status: 'saving' });
+            setSlotRefreshFailed(false);
             const finalDate = form.mode === 'monthly' ? `${form.date.slice(0, 4)}\u5e74 ${monthlyInfo.text}` : `${form.date} (${getDayOfWeek(form.date)})`;
+            const timings = supportsSlotBatch && times.length > 1 ? [{ times }] : times.map(time => ({ time }));
+            let confirmed = 0;
             try {
-                for (const time of times) {
-                    const result = await fetchAPI({ action: 'addSlot', ...form, capacity: finalCapacity, location: finalLocation, title: finalTitle, date: finalDate, time, accessToken });
-                    if (!result || result.status !== 'success') throw new Error((result && result.message) || '\u5f8c\u7aef\u672a\u78ba\u8a8d\u6210\u529f\uff0c\u8acb\u5148\u6838\u5c0d\u8ab2\u7a0b\u6e05\u55ae\u3002');
-                    created.push(time);
+                for (const timing of timings) {
+                    const result = await fetchAPI({ action: 'addSlot', ...form, capacity: finalCapacity, location: finalLocation, title: finalTitle, date: finalDate, ...timing, accessToken });
+                    if (result.status !== 'success') throw new Error(result.message || '\u5f8c\u7aef\u672a\u78ba\u8a8d\u4e0a\u67b6\u7d50\u679c\u3002');
+                    confirmed += timing.times?.length || 1;
+                    if (Array.isArray(result.slots)) {
+                        setSlots(current => {
+                            const byId = new Map(current.map(slot => [slot.id, slot]));
+                            result.slots.forEach(slot => byId.set(slot.id, slot));
+                            return [...byId.values()];
+                        });
+                    }
                 }
-                setForm(prev => ({ ...prev, date: '' }));
-                await fetchData();
-                alert(form.mode === 'coach' ? `\u5df2\u4e0a\u67b6 ${created.length} \u500b\u7368\u7acb\u7684\u4e00\u5c0f\u6642\u6559\u7df4\u6642\u6bb5\u3002` : '\u8ab2\u7a0b\u4e0a\u67b6\u6210\u529f\uff01');
+                setForm(prev => prev.date === form.date ? { ...prev, date: '' } : prev);
+                setSlotSubmission({
+                    status: 'success',
+                    message: form.mode === 'coach' ? `\u5df2\u4e0a\u67b6 ${times.length} \u500b\u7368\u7acb\u7684\u4e00\u5c0f\u6642\u6559\u7df4\u6642\u6bb5\u3002` : '\u8ab2\u7a0b\u4e0a\u67b6\u6210\u529f\uff01'
+                });
             } catch (error) {
-                setForm(prev => ({ ...prev, date: '' }));
-                await fetchData().catch(() => {});
-                alert(`\u4e0a\u67b6\u672a\u5168\u90e8\u78ba\u8a8d\u6210\u529f\u3002\u5df2\u78ba\u8a8d ${created.length}/${times.length} \u500b\u6642\u6bb5${created.length ? '\uff1a' + created.join('\u3001') : ''}\u3002\n${error.message}\n\u8acb\u5148\u6838\u5c0d\u5df2\u958b\u8ab2\u7a0b\uff0c\u518d\u8a2d\u5b9a\u5c1a\u672a\u5efa\u7acb\u7684\u6642\u6bb5\uff0c\u52ff\u76f4\u63a5\u91cd\u8907\u4e0a\u67b6\u3002`);
-            } finally { addingSlotsRef.current = false; setLoading(false); }
+                const partial = confirmed ? `\u5df2\u78ba\u8a8d ${confirmed}/${times.length} \u500b\u6642\u6bb5\u3002 ` : '';
+                setSlotSubmission({ status: 'error', message: `${partial}${error.message} \u8acb\u5148\u6838\u5c0d\u5df2\u958b\u8ab2\u7a0b\uff0c\u518d\u91cd\u65b0\u9001\u51fa\u3002` });
+            } finally {
+                addingSlotsRef.current = false;
+                setLoading(false);
+            }
+            // Start a fresh read so older list requests cannot replace the confirmed rows.
+            void refreshPublishedSlots();
           };
 
           const updatePrice = async (level, value) => {
@@ -2146,6 +2183,7 @@
                     !(result.status === 'success' || result.success === true)) {
                     throw new Error(result && result.message ? result.message : '\u522a\u9664\u672a\u7372\u5f8c\u7aef\u78ba\u8a8d\u3002\u8acb\u78ba\u8a8d Apps Script \u5df2\u66f4\u65b0\u4e26\u91cd\u65b0\u90e8\u7f72\uff0c\u652f\u63f4 deleteBooking\u3002');
                 }
+                const request = ++slotRequest.current;
                 const [coachData, slotData] = await Promise.all([
                     fetchAPI({ action: 'getCoachData' }),
                     fetchAPI({ action: 'getSlots' })
@@ -2154,7 +2192,7 @@
                     throw new Error('\u522a\u9664\u5df2\u9001\u51fa\uff0c\u4f46\u7121\u6cd5\u91cd\u65b0\u8b80\u53d6\u8a02\u55ae\u8207\u540d\u984d\uff0c\u8acb\u91cd\u65b0\u6574\u7406\u78ba\u8a8d\uff0c\u52ff\u91cd\u8907\u522a\u9664\u3002');
                 }
                 setBookings(coachData.bookings);
-                setSlots(slotData.slots.filter(s => s.id && s.title && s.date));
+                applySlotData(slotData, request);
                 if (coachData.bookings.some(b => b.bookingId === booking.bookingId)) {
                     throw new Error('\u8a02\u55ae\u4ecd\u5728\u6e05\u55ae\u4e2d\uff0c\u5c1a\u672a\u78ba\u8a8d\u522a\u9664\uff0c\u8acb\u78ba\u8a8d\u5f8c\u7aef\u8655\u7406\u7d50\u679c\u3002');
                 }
@@ -2308,7 +2346,13 @@
                         <p className="font-bold">&#x6bcf;&#x5c0f;&#x6642;&#x81ea;&#x52d5;&#x5206;&#x5272;&#xff0c;&#x7368;&#x7acb;&#x9810;&#x7d04;</p>
                         {coachHoursError ? <p role="alert" className="text-red-700 mt-2">{coachHoursError}</p> : <><p className="mt-2">&#x5c07;&#x5efa;&#x7acb; {coachHours.length} &#x500b;&#x6642;&#x6bb5;&#xff0c;&#x6bcf;&#x6bb5; 1 &#x5c0f;&#x6642;&#x3001;&#x5404; 1 &#x500b;&#x540d;&#x984d;&#x3002;&#x4ee5;&#x4e0a;&#x50f9;&#x683c;&#x70ba;&#x6bcf;&#x5c0f;&#x6642;&#x6559;&#x7df4;&#x8cbb;&#xff0c;&#x4e0d;&#x542b;&#x5834;&#x5730;&#x8cbb;&#xff0c;&#x5b78;&#x54e1;&#x9808;&#x81ea;&#x884c;&#x9810;&#x7d04;&#x5834;&#x5730;&#x3002;</p><ul className="mt-2 space-y-1">{coachHours.map(time => <li key={time}>{time}</li>)}</ul></>}
                     </div>}
-                    <button type="submit" disabled={loading || pricingBusy || (form.mode === 'monthly' && (!monthlyTariffs || !tariff)) || !supportsTeachingCoaches || !teachingCoaches.some(coach => coach.id === form.teachingCoachId) || (form.mode === 'coach' && !!coachHoursError)} className="w-full bg-slate-800 text-white p-4 rounded-lg font-bold text-lg mt-6 active:scale-[0.98] transition">&#x4e0a;&#x67b6;&#x6642;&#x6bb5;</button>
+                    <button type="submit" disabled={loading || pricingBusy || (form.mode === 'monthly' && (!monthlyTariffs || !tariff)) || !supportsTeachingCoaches || !teachingCoaches.some(coach => coach.id === form.teachingCoachId) || (form.mode === 'coach' && !!coachHoursError)} className="w-full bg-slate-800 text-white p-4 rounded-lg font-bold text-lg mt-6 active:scale-[0.98] transition">{slotSubmission?.status === 'saving' ? '\u4e0a\u67b6\u4e2d\u2026' : '\u4e0a\u67b6\u6642\u6bb5'}</button>
+                    {slotSubmission?.status === 'success' && <p role="status" className="text-sm text-emerald-800">{slotSubmission.message}</p>}
+                    {slotSubmission?.status === 'error' && <p role="alert" className="text-sm text-red-800">{slotSubmission.message}</p>}
+                    {slotRefreshFailed && <div className="text-sm text-amber-950">
+                        <p role="status">{slotSubmission?.status === 'success' ? '\u5df2\u4e0a\u67b6\uff0c\u8ab2\u7a0b\u6e05\u55ae\u66f4\u65b0\u5931\u6557\u3002' : '\u8ab2\u7a0b\u6e05\u55ae\u66f4\u65b0\u5931\u6557\u3002'}</p>
+                        <button type="button" onClick={refreshPublishedSlots} className="border rounded-lg px-3 py-2 mt-2">&#x91cd;&#x65b0;&#x8b80;&#x53d6;&#x8ab2;&#x7a0b;</button>
+                    </div>}
                   </form>
                 </CoachDisclosure>
 
