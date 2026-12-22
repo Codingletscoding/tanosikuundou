@@ -1,3 +1,8 @@
+const React = require('react');
+const ReactDOM = require('react-dom/client');
+require('./ja.js');
+require('./i18n.js');
+
         // 1. \u9396\u5b9a\u6ed1\u9f20\u53f3\u9375\uff08\u9632\u6b62\u9ede\u64ca\u300c\u6aa2\u67e5\u300d\u6216\u300c\u6aa2\u8996\u7db2\u9801\u539f\u59cb\u78bc\u300d\uff09
         document.addEventListener('contextmenu', function (e) {
             e.preventDefault();
@@ -595,7 +600,7 @@
             );
         };
 
-        const BRAND_BANNER_ASSET = './assets/r-6fac621453c2ef47d6dd.bin';
+        const BRAND_BANNER_ASSET = './assets/r-ec8a42fdca73916c5e03.bin';
         const BRAND_BANNER_MASK = [211, 47, 130, 93, 18, 237, 61, 176, 74, 199, 8, 151, 229, 53, 116, 32, 165, 14, 243, 87, 194, 105, 42, 218, 7, 158, 65, 240, 123, 29, 184, 96];
         let brandBannerPromise;
         const loadBrandBanner = () => {
@@ -606,9 +611,9 @@
                 }).then(buffer => {
                     const bytes = new Uint8Array(buffer);
                     for (let i = 0; i < bytes.length; i++) bytes[i] ^= BRAND_BANNER_MASK[i % BRAND_BANNER_MASK.length];
-                    const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-                    if (!signature.every((value, index) => bytes[index] === value)) throw new Error('Invalid banner resource.');
-                    return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+                    const header = String.fromCharCode(...bytes.subarray(0, 12));
+                    if (!header.startsWith('RIFF') || header.slice(8) !== 'WEBP') throw new Error('Invalid banner resource.');
+                    return URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
                 }).catch(error => { brandBannerPromise = null; throw error; });
             }
             return brandBannerPromise;
@@ -2742,6 +2747,28 @@
         // ==========================================
         // \ud83d\udd39 \u61c9\u7528\u7a0b\u5f0f\u639b\u8f09\u5165\u53e3
         // ==========================================
+        const loadLiff = () => {
+          if (window.liff?.init) return Promise.resolve();
+          return new Promise((resolve, reject) => {
+            const sdk = document.createElement('script');
+            const timeout = setTimeout(fail, 15000);
+            function fail() {
+              clearTimeout(timeout);
+              sdk.onload = sdk.onerror = null;
+              sdk.remove();
+              reject(new Error('LINE \u767b\u5165\u5143\u4ef6\u672a\u8f09\u5165\uff0c\u8acb\u78ba\u8a8d\u7db2\u8def\u5f8c\u91cd\u8a66\u3002'));
+            }
+            sdk.onload = () => {
+              if (!window.liff?.init) return fail();
+              clearTimeout(timeout);
+              resolve();
+            };
+            sdk.onerror = fail;
+            sdk.src = document.getElementById('liff-sdk').href;
+            document.head.appendChild(sdk);
+          });
+        };
+
         const App = () => {
           const [liffState, setLiffState] = useState({ init: false, profile: null });
           const [userRecord, setUserRecord] = useState(null);
@@ -2752,7 +2779,7 @@
             if (loginBusy.current) return;
             loginBusy.current = true; setView('loading'); setLoginError('');
             try {
-              if (typeof liff === 'undefined') throw new Error('LINE \u767b\u5165\u5143\u4ef6\u672a\u8f09\u5165\uff0c\u8acb\u78ba\u8a8d\u7db2\u8def\u5f8c\u91cd\u8a66\u3002');
+              await loadLiff();
               rememberStudentRoute();
               await liff.init({ liffId: LIFF_ID });
               if (!liff.isLoggedIn()) { liff.login({ redirectUri: window.location.href.split('#')[0] }); return; }

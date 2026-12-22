@@ -4,9 +4,17 @@
   "scripts": {
     "encode:banner": "node tools/encode-banner.cjs",
     "encode:frontend": "node tools/encode-frontend.cjs",
-    "check:frontend": "node tools/encode-frontend.cjs --check"
+    "check:frontend": "node tools/encode-frontend.cjs --check",
+    "build": "node tools/build-frontend.cjs",
+    "check:build": "node tools/build-frontend.cjs --check"
   },
   "devDependencies": {
-    "@babel/parser": "7.28.5"
+    "@babel/parser": "7.28.5",
+    "esbuild": "0.28.2",
+    "postcss": "8.5.35",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "sharp": "0.35.6",
+    "tailwindcss": "3.4.19"
   }
 }

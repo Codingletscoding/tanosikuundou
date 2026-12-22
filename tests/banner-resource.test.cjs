@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
+const sharp = require('sharp');
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'script.js'), 'utf8');
 const code = source.slice(source.indexOf('        const BRAND_BANNER_ASSET ='), source.indexOf('        const BrandBanner ='));
@@ -25,13 +26,16 @@ function fixture(fetcher) {
   return { load: context.load, calls, blobs };
 }
 
-test('encoded banner restores the exact original PNG while direct PNG is removed', async () => {
+test('encoded banner preserves the original PNG pixels while direct PNG is removed', async () => {
   const f = fixture();
   assert.equal(await f.load(), 'blob:banner-test');
-  assert.equal(f.blobs[0].type, 'image/png');
+  assert.equal(f.blobs[0].type, 'image/webp');
   const restored = Buffer.from(await f.blobs[0].arrayBuffer());
-  assert.equal(crypto.createHash('sha256').update(restored).digest('hex'), 'c9da35c9e52ec065aec2348e2d149f14c74b5ffa106007afdf455887af02e70a');
-  assert.equal(restored.readUInt32BE(16), 2048); assert.equal(restored.readUInt32BE(20), 768);
+  const { data, info } = await sharp(restored).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(info.width, 2048); assert.equal(info.height, 768);
+  // RGB digest of the original 2048 x 768 PNG, independent of file format.
+  assert.equal(crypto.createHash('sha256').update(data).digest('hex'), 'c67540ea31717da1435f91af0bd507fd451f0a758f8aefc939bbcb8fce1fe490');
+  assert(encoded.length < 1600000);
   assert(!encoded.subarray(0, 8).equals(restored.subarray(0, 8)));
   assert(!fs.existsSync(path.join(root, 'jj.png')));
   assert(!source.includes('jj.png'));
