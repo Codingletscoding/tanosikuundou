@@ -1,6 +1,12 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+// Keep the fixture's Dec 1 class open for booking, independent of the test run date.
+const fixtureTime = Date.parse('2026-11-09T12:00:00+08:00');
+class FixtureDate extends Date {
+ constructor(...args) { super(...(args.length ? args : [fixtureTime])); }
+ static now() { return fixtureTime; }
+}
 function fixture(options={}) {
  let sequence=0, locked=false, appends=0;
  const rows={
@@ -18,6 +24,7 @@ function fixture(options={}) {
  };
  const ss={getSheetByName:sheet};
  const context={PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'channel'})},UrlFetchApp:{fetch:(url,request)=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(url.includes('/verify?')?{client_id:'channel',expires_in:3600}:{userId:request?.headers?.Authorization==='Bearer mock-coach'?'U3a76953e63578ec8607297044ac54e5a':options.otherUser?'other':'account'})})},SpreadsheetApp:{getActiveSpreadsheet:()=>ss,flush(){}},LockService:{getScriptLock:()=>({tryLock:()=>{locked=true;return true;},releaseLock:()=>{locked=false;}})},Utilities:{getUuid:()=>`id-${++sequence}`,formatDate:(date,zone)=>new Date(date.getTime()+8*3600000).toISOString().slice(0,10)},ContentService:{MimeType:{JSON:'json'},createTextOutput:text=>({text,setMimeType(){return this;}})}};
+ context.Date = FixtureDate;
  vm.createContext(context);
  vm.runInContext(['complete/Code.gs'].map(file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8')).join('\n'),context);
  const run=payload=>JSON.parse(context.doPost({postData:{contents:JSON.stringify({accessToken:'mock-user',lineId:'account',...payload})}}).text);
@@ -194,7 +201,7 @@ test('optional secondary contacts and optional injury history are accepted; styl
 });
 test('new birthday-derived age handles birthdays and accepts real leap days',()=>{
  const f=fixture(),payload=registrationProfile(1);assert.equal(f.run(payload).status,'success');
- const today=new Date(Date.now()+8*60*60*1000).toISOString().slice(0,10);
+ const today=new Date(fixtureTime+8*60*60*1000).toISOString().slice(0,10);
  const expected=Number(today.slice(0,4))-2000-(today.slice(5)<'02-29'?1:0);
  assert.equal(f.rows['會員資料'][1][2],expected);
 });
