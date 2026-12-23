@@ -1,6 +1,5 @@
 const React = require('react');
 const ReactDOM = require('react-dom/client');
-require('./ja.js');
 require('./i18n.js');
 
         // 1. \u9396\u5b9a\u6ed1\u9f20\u53f3\u9375\uff08\u9632\u6b62\u9ede\u64ca\u300c\u6aa2\u67e5\u300d\u6216\u300c\u6aa2\u8996\u7db2\u9801\u539f\u59cb\u78bc\u300d\uff09
@@ -585,17 +584,14 @@ require('./i18n.js');
         // ==========================================
 
         const LanguageSwitch = () => {
-            const [language, setLanguage] = useState(() => window.BadmintonI18n?.getLanguage() || 'zh-TW');
-            useEffect(() => {
-                const syncLanguage = event => setLanguage(event.detail);
-                window.addEventListener('badminton-language-change', syncLanguage);
-                return () => window.removeEventListener('badminton-language-change', syncLanguage);
-            }, []);
+            const i18n = window.BadmintonI18n;
+            const status = React.useSyncExternalStore(i18n.subscribe, i18n.getStatus);
             return (
-                <nav className="language-switch" translate="no" aria-label="Language / &#x8a9e;&#x8a00;">
-                    {[['zh-TW', '\u4e2d\u6587'], ['ja', '\u65e5\u672c\u8a9e']].map(([value, label]) => (
-                        <button key={value} type="button" data-language={value} aria-pressed={language === value} onClick={() => window.BadmintonI18n?.setLanguage(value)}>{label}</button>
-                    ))}
+                <nav className="language-switch" translate="no" aria-label="Language / &#x8a9e;&#x8a00;" aria-busy={status === 'loading'}>
+                    <button type="button" data-language="zh-TW" aria-pressed={status !== 'ja'} onClick={() => i18n.setLanguage('zh-TW')}>&#x4e2d;&#x6587;</button>
+                    <button type="button" lang="ja" data-language="ja" aria-pressed={status === 'ja'} disabled={status === 'loading'} onClick={() => i18n.setLanguage('ja')}>
+                        {status === 'loading' ? '\u8aad\u8fbc\u4e2d\u2026' : status === 'error' ? '\u65e5\u672c\u8a9e\u3092\u518d\u8a66\u884c' : '\u65e5\u672c\u8a9e'}
+                    </button>
                 </nav>
             );
         };

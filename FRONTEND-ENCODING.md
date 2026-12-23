@@ -17,9 +17,11 @@ npm run check:build
 node --test tests/*.test.cjs apps-script/tests/*.test.cjs
 ```
 
-建置工具以 esbuild 編譯 JSX，將 React、React DOM、語系和應用程式打包為 `assets/app.js`。Tailwind 掃描 `script.js` 和 `index.html` 產生 `assets/app.css`，請使用完整的類別名稱。工具也從 `ll.png` 產生 48 × 48 的 `assets/favicon.png`，並將三個檔案的內容雜湊寫入 `index.html` 的版本參數。
+建置工具以 esbuild 編譯 JSX，將 React、React DOM、語言切換功能和應用程式打包為 `assets/app.js`。Tailwind 掃描 `script.js` 和 `index.html` 產生 `assets/app.css`，請使用完整的類別名稱。工具也從 `ll.png` 產生 48 × 48 的 `assets/favicon.png`，並將三個檔案的內容雜湊寫入 `index.html` 的版本參數。
 
-請將原始碼、上述三個檔案及 `index.html` 一起提交，GitHub Pages 可直接提供靜態檔案。不要直接修改產生的檔案。`npm run check:build` 會檢查建置結果和版本參數是否同步。
+日文辭典由 `ja.js` 另行建置成 `assets/ja.js`，版本參數寫入 `assets/app.js`。只有選擇日文或先前已儲存日文偏好的使用者才會下載。切換語言時會處理整頁，日文模式下後續只處理新增或修改的內容。切回中文會停止監看頁面。若日文下載失敗，中文仍可使用，點選「日本語を再試行」即可重試。
+
+請將原始碼、上述四個檔案及 `index.html` 一起提交，GitHub Pages 可直接提供靜態檔案。不要直接修改產生的檔案。`npm run check:build` 會檢查建置結果和版本參數是否同步。
 
 ## 品牌橫幅資源
 

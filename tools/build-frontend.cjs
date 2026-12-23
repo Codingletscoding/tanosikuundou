@@ -9,11 +9,28 @@ const sharp = require('sharp');
 process.chdir(path.join(__dirname, '..'));
 const check = process.argv.includes('--check');
 
+const versionOf = data => createHash('sha256').update(data).digest('hex').slice(0, 16);
+
+function emitAsset(file, data) {
+  if (check) {
+    if (!fs.readFileSync(file).equals(data)) throw new Error('Outdated ' + file + '. Run npm run build.');
+  } else {
+    fs.writeFileSync(file, data);
+  }
+  console.log(file, data.length, 'bytes');
+}
+
 async function build() {
+  // Keep the dictionary out of the initial bundle, but invalidate its URL on every translation change.
+  const ja = await esbuild.transform(fs.readFileSync('ja.js', 'utf8'), {
+    target: 'es2019', charset: 'ascii', minify: true
+  });
+  const jaURL = './assets/ja.js?v=' + versionOf(ja.code);
+  emitAsset('assets/ja.js', Buffer.from(ja.code));
   const js = await esbuild.build({
     entryPoints: ['script.js'], bundle: true, write: false, minify: true,
     loader: { '.js': 'jsx' }, target: 'es2019', charset: 'ascii',
-    define: { 'process.env.NODE_ENV': '"production"' }, legalComments: 'eof'
+    define: { 'process.env.NODE_ENV': '"production"', __JAPANESE_URL__: JSON.stringify(jaURL) }, legalComments: 'eof'
   });
   const styles = await postcss([tailwind({ content: ['./index.html', './script.js'] })])
     .process('@tailwind base; @tailwind components; @tailwind utilities;', { from: undefined });
@@ -27,19 +44,13 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
   for (const [name, data] of Object.entries(assets)) {
     const file = 'assets/' + name;
-    const version = createHash('sha256').update(data).digest('hex').slice(0, 16);
+    const version = versionOf(data);
     const url = './' + file + '?v=' + version;
     const ref = new RegExp('\\./assets/' + name.replace('.', '\\.') + '(?:\\?v=[a-f0-9]+)?(?=")');
     if (!ref.test(html)) throw new Error('Missing index.html reference to ' + file);
-    if (check) {
-      if (!html.includes('"' + url + '"') || !fs.readFileSync(file).equals(data)) {
-        throw new Error('Outdated ' + file + '. Run npm run build.');
-      }
-    } else {
-      fs.writeFileSync(file, data);
-      html = html.replace(ref, url);
-    }
-    console.log(file, data.length, 'bytes');
+    if (check && !html.includes('"' + url + '"')) throw new Error('Outdated URL for ' + file + '. Run npm run build.');
+    emitAsset(file, data);
+    if (!check) html = html.replace(ref, url);
   }
   if (!check) fs.writeFileSync('index.html', html);
 }

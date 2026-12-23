@@ -45,3 +45,22 @@ test('a legacy deployment or rollback keeps existing schedule and student calls'
     assert.deepEqual(c.calls, ['getCoachData','getSlots','getStudentStats','getStudentStats']);
   }
 });
+
+test('successful booking refreshes the schedule and tracking once without another login', async () => {
+  const start = source.indexOf('const confirmBooking =');
+  const end = source.indexOf('const year = currentMonth', start);
+  const calls = [];
+  const confirm = vm.runInNewContext(source.slice(start, end) + '\nconfirmBooking', {
+    profile: { userId: 'account' }, status: 'idle', agreementAccepted: true, paymentCode: '',
+    bookingTarget: { slot: { id: 's1', title: '團課' }, myPrice: 600, quote: {} },
+    fetchAPI: async ({ action }) => { calls.push(action); return { status: 'success' }; },
+    setStatus: status => calls.push(status),
+    setBookingTarget: value => assert.equal(value, null),
+    refresh: () => calls.push('refresh')
+  });
+  await confirm();
+  assert.deepEqual(calls, ['booking', 'bookClass', 'success', 'refresh']);
+  const bookingView = source.slice(end, source.indexOf('const StudentDashboard =', end));
+  assert.match(bookingView, /status === 'success'[\s\S]*?onClick=\{\(\) => setStatus\('idle'\)\}/);
+  assert.doesNotMatch(bookingView, /location\.reload\(/);
+});
