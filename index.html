@@ -6,8 +6,8 @@
     <title>&#x6a02;&#x52d5;&#x7fbd;&#x7403;</title>
     <link rel="icon" href="./assets/favicon.png?v=fe66efbf6756dbcf" type="image/png" sizes="48x48">
     <link rel="preload" as="script" id="liff-sdk" href="https://static.line-scdn.net/liff/edge/2/sdk.js">
-    <link rel="stylesheet" href="./assets/app.css?v=a3300c3bb4a4753c">
-    <script defer src="./assets/app.js?v=925ed4b5fc786b6a"></script>
+    <link rel="stylesheet" href="./assets/app.css?v=5f7f798c935e3917">
+    <script defer src="./assets/app.js?v=5f10612dfef1e937"></script>
     <style>
         .language-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         .language-switch-row > :first-child { min-width: 0; }
@@ -63,6 +63,12 @@
             .mobile-card-table td[data-label="\64cd \4f5c "] button { width: 100%; white-space: normal; }
             .student-context { position: relative; z-index: auto; }
         }
+        @supports (overflow: clip) {
+            .student-shell { overflow: clip; }
+            .student-content { overflow: visible; }
+        }
+        .booking-slots button { scroll-margin-bottom: 100px; }
+        .booking-basket { box-shadow: 0 -6px 18px rgba(15, 23, 42, .09); }
         @media (min-width: 768px) {
             .registration-shell { width: calc(100% - 48px); max-width: 896px; margin: 24px auto; }
             .booking-layout > *, .coach-workspace > *, .records-detail-grid > * { min-width: 0; }

@@ -141,11 +141,11 @@ require('./i18n.js');
                 body: JSON.stringify({ ...payload, accessToken })
               });
               const result = await res.json();
-              if (result.securityVersion !== 2) return { status: 'error', message: '\u5f8c\u7aef\u5c1a\u672a\u652f\u63f4\u5b89\u5168\u9a57\u8b49\u8207\u5831\u50f9\uff0c\u8acb\u806f\u7d61\u7ba1\u7406\u54e1\u66f4\u65b0\u7cfb\u7d71\u3002' };
+              if (result.securityVersion !== 2) return { status: 'error', uncertain: true, message: '\u5f8c\u7aef\u5c1a\u672a\u652f\u63f4\u5b89\u5168\u9a57\u8b49\u8207\u5831\u50f9\uff0c\u8acb\u806f\u7d61\u7ba1\u7406\u54e1\u66f4\u65b0\u7cfb\u7d71\u3002' };
               if (window.BadmintonI18n) window.BadmintonI18n.remember(result);
               return result;
           } catch (err) {
-              return { status: 'error', message: '\u670d\u52d9\u66ab\u6642\u7121\u6cd5\u9023\u7dda\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002' };
+              return { status: 'error', uncertain: true, message: '\u670d\u52d9\u66ab\u6642\u7121\u6cd5\u9023\u7dda\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002' };
           }
         };
 
@@ -811,7 +811,7 @@ require('./i18n.js');
                 <div role="dialog" aria-modal="true" aria-labelledby="booking-agreement-title" className="bg-white rounded-2xl shadow-xl w-full min-w-0 max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
                     <header className="bg-slate-800 text-white p-4 shrink-0">
                         <h2 id="booking-agreement-title" className="font-bold text-lg">&#x9810;&#x7d04;&#x524d;&#xff0c;&#x8acb;&#x8a73;&#x95b1;&#x8ab2;&#x524d;&#x5c0f;&#x7d04;&#x5b9a;</h2>
-                        <p className="text-sm mt-1 text-slate-200">{target.titleDisplay} &#xb7; {target.slot.date} {target.slot.time}</p>
+                    <p className="mt-2 text-sm">{target.items ? <>&#x672c;&#x6b21;&#x9810;&#x7d04;&#x5171; {target.items.length} &#x9805;&#xff0c;&#x4ee5;&#x4e0b;&#x7d04;&#x5b9a;&#x9069;&#x7528;&#x65bc;&#x5168;&#x90e8;&#x8ab2;&#x7a0b;&#x3002;</> : <>{target.titleDisplay} &#xb7; {target.slot.date} {target.slot.time}</>}</p>
                     </header>
                     <div ref={contentRef} tabIndex="0" role="region" aria-label="&#x8ab2;&#x524d;&#x5c0f;&#x7d04;&#x5b9a;&#x5168;&#x6587;" onScroll={checkEnd} className="min-h-0 overflow-y-auto overscroll-contain p-4 md:p-6 space-y-5 text-sm md:text-base leading-relaxed text-gray-700">
                         <p>&#x6211;&#x5011;&#x7684;&#x521d;&#x8877;&#x5f88;&#x7c21;&#x55ae;&#xff1a;&#x5e0c;&#x671b;&#x900f;&#x904e;&#x5c08;&#x696d;&#x3001;&#x9ad8;&#x54c1;&#x8cea;&#x7684;&#x7fbd;&#x7403;&#x6559;&#x5b78;&#xff0c;&#x8b93;&#x6bcf;&#x500b;&#x4eba;&#x90fd;&#x80fd;&#x8f15;&#x9b06;&#x9ad4;&#x6703;&#x7fbd;&#x7403;&#x7684;&#x9b45;&#x529b;&#xff01;</p>
@@ -907,7 +907,7 @@ require('./i18n.js');
             </article>
         );
 
-        const BookingInstructions = () => (
+        const BookingInstructions = ({ multi }) => (
             <section aria-labelledby="booking-instructions-title" className="m-4 md:mx-8 p-5 md:p-6 bg-emerald-50 rounded-2xl border border-emerald-100 text-slate-700">
                 <h3 id="booking-instructions-title" className="text-lg md:text-xl font-bold leading-relaxed text-emerald-900 mb-4">&#x1f4c5; &#x53ea;&#x8981;&#x7c21;&#x55ae;&#x5e7e;&#x500b;&#x6b65;&#x9a5f;&#xff0c;&#x5c31;&#x80fd;&#x8f15;&#x9b06;&#x5b8c;&#x6210;&#x8ab2;&#x7a0b;&#x9810;&#x7d04;&#xff01;</h3>
                 <ol className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -917,7 +917,7 @@ require('./i18n.js');
                     </li>
                     <li className="bg-white rounded-xl p-4 min-w-0">
                         <h4 className="font-bold text-emerald-900 mb-2">&#x2461; &#x9078;&#x64c7;&#x8ab2;&#x7a0b;&#x4e26;&#x5b8c;&#x6210;&#x9810;&#x7d04;</h4>
-                        <p className="text-sm md:text-base leading-7">&#x5728;&#x53ef;&#x9810;&#x7d04;&#x6642;&#x6bb5;&#xff0c;&#x9078;&#x53d6;&#x8a72;&#x65e5;&#x671f;&#x60f3;&#x8981;&#x53c3;&#x52a0;&#x7684;&#x8ab2;&#x7a0b;&#xff0c;&#x4f9d;&#x7167;&#x6307;&#x793a;&#x5b8c;&#x6210;&#x9810;&#x7d04;&#x3002;</p>
+                        <p className="text-sm md:text-base leading-7">{multi ? '\u9ede\u9078\u300c\u52a0\u5165\u6e05\u55ae\u300d\u5f8c\uff0c\u53ef\u5207\u63db\u65e5\u671f\u6216\u6708\u4efd\u7e7c\u7e8c\u9078\u8ab2\u3002\u78ba\u8a8d\u6e05\u55ae\u5f8c\uff0c\u6309\u300c\u4e00\u8d77\u9810\u7d04\u300d\u4e00\u6b21\u9001\u51fa\u3002\u6708\u7e73\u5957\u88dd\u53ea\u9700\u52a0\u5165\u4e00\u6b21\u3002' : '\u5728\u53ef\u9810\u7d04\u6642\u6bb5\uff0c\u9078\u53d6\u8a72\u65e5\u671f\u60f3\u8981\u53c3\u52a0\u7684\u8ab2\u7a0b\uff0c\u4f9d\u7167\u6307\u793a\u5b8c\u6210\u9810\u7d04\u3002'}</p>
                     </li>
                     <li className="bg-white rounded-xl p-4 min-w-0">
                         <h4 className="font-bold text-emerald-900 mb-2">&#x2462; &#x5c08;&#x5c6c;&#x6559;&#x7df4;&#x8ab2;&#x6ce8;&#x610f;&#x4e8b;&#x9805;</h4>
@@ -943,6 +943,86 @@ require('./i18n.js');
             <ul className="space-y-1 mt-2">{slot.monthlySessions.map(session => <li key={session.date} className="break-words">{session.date} &#xb7; {session.teachingCoachName || '\u672a\u6307\u5b9a'}</li>)}</ul>
         </details>;
 
+        const changeBookingSelection = (items, entry) => {
+          const previous = items.find(item => item.slot.id === entry.slot.id);
+          if (!previous) return [...items, entry];
+          if (previous.type === entry.type) return items.filter(item => item !== previous);
+          return items.map(item => item === previous ? entry : item);
+        };
+
+        const bookingTotals = items => {
+          const sum = lines => lines.reduce((total, line) => total + Math.round(line.myPrice * 100), 0) / 100;
+          const groups = items.filter(item => !item.type);
+          const privateLessons = items.filter(item => item.type);
+          return { total: sum(items), transfer: sum(groups), cash: sum(privateLessons),
+            hasTransfer: groups.length > 0, hasCash: privateLessons.length > 0 };
+        };
+
+        const batchItem = ({ slot, type, selectedLoc, key }) => ({
+          slotId: String(slot.id), coachType: type, location: selectedLoc, expectedKey: key
+        });
+
+        const confirmedLines = (selection, response, studentCount) => {
+          const invalid = '\u7121\u6cd5\u78ba\u8a8d\u5168\u90e8\u8ab2\u7a0b\u5831\u50f9\uff0c\u8acb\u91cd\u65b0\u9078\u8ab2\u3002';
+          if (response.status !== 'success') throw new Error(response.message || invalid);
+          if (!Array.isArray(response.items) || response.items.length !== selection.length) throw new Error(invalid);
+          const lines = selection.map((item, i) => {
+            const { slot, quote, key } = response.items[i] || {};
+            if (!key || !quote?.eligible || !Number.isFinite(quote.totalPrice) || quote.totalPrice < 0 ||
+                quote.participantCount !== studentCount || slot?.id !== item.slot.id || quote.isCoach !== Boolean(item.type)) throw new Error(invalid);
+            if (slot.title !== item.slot.title || slot.date !== item.slot.date || slot.time !== item.slot.time ||
+                slot.location !== (item.selectedLoc || item.slot.location) || slot.teachingCoachId !== item.slot.teachingCoachId ||
+                quote.monthlyScheduleKey !== item.slot.priceQuote?.monthlyScheduleKey) {
+              throw new Error('#' + (i + 1) + ' \u8ab2\u7a0b\u5df2\u6709\u8b8a\u52d5\uff0c\u8acb\u79fb\u9664\u5f8c\u91cd\u65b0\u9078\u8ab2\u3002');
+            }
+            return { ...item, slot, quote, key, myPrice: quote.totalPrice };
+          });
+          if (bookingTotals(lines).total !== response.totalPrice) throw new Error(invalid);
+          return lines;
+        };
+
+        const BookingLines = ({ items, remove, busy }) => (
+          <ol className="divide-y divide-slate-200 text-sm">
+            {items.map(({ slot, type, selectedLoc, myPrice, quote }, index) => (
+              <li key={slot.id} className="py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900">#{index + 1}&#x3000;{type ? '\u5c08\u5c6c\u6559\u7df4\u8ab2 ' + type : slot.title}</p>
+                    <p className="text-emerald-800 font-semibold mt-1">{slot.date} &#xb7; {slot.time}</p>
+                    <p className="text-slate-600 mt-1">{selectedLoc || slot.location}{slot.teachingCoachName && <> &#xb7; {slot.teachingCoachName}</>}</p>
+                    <MonthlySessionSummary slot={slot} />
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <strong className="tabular-nums">NT$ {myPrice}</strong>
+                    {remove ? <button disabled={busy} onClick={() => remove(slot.id)} className="block ml-auto text-rose-700 font-bold py-2">&#x79fb;&#x9664;</button>
+                      : <p className="mt-1 text-xs text-slate-600">{type ? '\u73fe\u5834\u73fe\u91d1' : '\u532f\u6b3e'}</p>}
+                  </div>
+                </div>
+                {!remove && <GroupQuotePrices quote={quote} />}
+              </li>
+            ))}
+          </ol>
+        );
+
+        const BookingBasket = ({ items, error, open, setOpen, remove, busy, checkout }) => (
+          <aside className="booking-basket sticky bottom-0 z-20 bg-white shadow-xl border-t-2 border-emerald-600 px-4 md:px-8 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+            {error && <p role="alert" className="mb-2 rounded-lg bg-rose-50 p-2 text-sm font-semibold text-rose-800">{error}</p>}
+            <div id="selected-courses" hidden={!open} className="max-h-[40vh] overflow-y-auto overscroll-contain mb-2">
+              <BookingLines items={items} remove={remove} busy={busy} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" aria-expanded={open} aria-controls="selected-courses" onClick={() => setOpen(!open)} className="text-left text-sm font-bold">
+                <span className="text-emerald-800">{open ? '\u6536\u5408\u6e05\u55ae' : '\u67e5\u770b\u6e05\u55ae'} {open ? '\u25be' : '\u25b4'}</span>
+                <span className="block text-slate-900 mt-0.5" aria-live="polite">{items.length} &#x9805; &#xb7; NT$ {bookingTotals(items).total}</span>
+              </button>
+              <button type="button" disabled={busy} className="rounded-xl bg-emerald-700 text-white font-bold py-3 px-5 disabled:opacity-60" onClick={checkout}>
+                {busy ? '\u78ba\u8a8d\u4e2d\u2026' : '\u4e00\u8d77\u9810\u7d04'}
+              </button>
+            </div>
+          </aside>
+        );
+
+
         const StudentBookingView = ({ profile, userRecord, schedule, refresh }) => {
           const slots = React.useMemo(() => Array.isArray(schedule?.slots) ? schedule.slots.filter(s => s.id && s.title && s.date) : [], [schedule]);
           const supportsSharedCoach = schedule?.coachAccountPricingVersion === 1;
@@ -954,11 +1034,83 @@ require('./i18n.js');
           const [agreementAccepted, setAgreementAccepted] = useState(false);
           const [paymentCode, setPaymentCode] = useState(''); 
           const studentCount = validateAccountRecord(userRecord).students.length;
-          const userLevel = userRecord ? (userRecord.level || 1) : 1;
-
+          const multi = schedule?.batchBookingVersion === 1;
+          const [basket, setBasket] = useState([]);
+          const [basketOpen, setBasketOpen] = useState(false);
+          const [basketError, setBasketError] = useState('');
+          const [completedCount, setCompletedCount] = useState(0);
+          const successRef = React.useRef(null);
+          useEffect(() => {
+            if (status === 'success') successRef.current?.scrollIntoView({ block: 'center' });
+          }, [status]);
+          const orderLines = bookingTarget ? bookingTarget.items || [bookingTarget] : [];
+          const totals = bookingTotals(orderLines);
           const quotingRef = React.useRef(false);
+          const submitting = React.useRef(false);
+          const removeCourse = id => {
+            setBasketError('');
+            setBasket(items => items.filter(item => item.slot.id !== id));
+          };
+          const changeLocation = (id, value) => {
+            setBasketError('');
+            setStudentLocations(prev => ({ ...prev, [id]: value }));
+            setBasket(items => items.map(item => item.slot.id === id ? { ...item, selectedLoc: value } : item));
+          };
+          const checkout = async () => {
+            if (!basket.length || quotingRef.current || submitting.current) return;
+            setBasketError('');
+            quotingRef.current = true;
+            setStatus('quoting');
+            try {
+              const result = await fetchAPI({ action: 'getBookingBatchQuote', lineId: profile.userId, items: basket.map(batchItem) });
+              const items = confirmedLines(basket, result, studentCount);
+              setBasket(basket.map((entry, index) => ({ ...entry, myPrice: items[index].myPrice })));
+              setAgreementAccepted(false);
+              setPaymentCode('');
+              setBookingTarget({ items, myPrice: result.totalPrice });
+            } catch (error) {
+              setBasketError(error.message);
+              setBasketOpen(true);
+              refresh();
+            } finally {
+              quotingRef.current = false;
+              setStatus('idle');
+            }
+          };
+
+          const submitBatch = async () => {
+            if (submitting.current) return;
+            if (totals.hasTransfer && paymentCode && !/^\d{5}$/.test(paymentCode)) return alert('\u532f\u6b3e\u5f8c\u4e94\u78bc\u5fc5\u9808\u70ba\u4e94\u4f4d\u6578\u5b57\u3002');
+            submitting.current = true;
+            setStatus('booking');
+            const result = await fetchAPI({
+              action: 'bookClasses', lineId: profile.userId,
+              items: bookingTarget.items.map(batchItem), paymentCode: totals.hasTransfer ? paymentCode : ''
+            });
+            submitting.current = false;
+            if (result.status !== 'success' || result.courseCount !== bookingTarget.items.length || result.totalPrice !== totals.total) {
+              setBasketError(result.status === 'error' && !result.uncertain ? result.message : '\u7121\u6cd5\u78ba\u8a8d\u9810\u7d04\u7d50\u679c\uff0c\u8acb\u5148\u67e5\u770b\u8ffd\u8e64\u4e2d\u9810\u7d04\u55ae\uff0c\u8acb\u52ff\u91cd\u8907\u9001\u51fa\u3002');
+              setStatus('idle');
+              setBasketOpen(true);
+            } else {
+              setCompletedCount(result.courseCount);
+              setBasket([]);
+              setBasketOpen(false);
+              setStatus('success');
+            }
+            setBookingTarget(null);
+            refresh();
+          };
+
           const handleBookClick = async (slot, type = null, selectedLoc = null) => {
             if (quotingRef.current || status === 'booking') return;
+            if (multi) {
+              const myPrice = type ? slot.priceQuote?.coachPlans?.[type] : slot.priceQuote?.totalPrice;
+              if (!Number.isFinite(myPrice)) return alert('\u7121\u6cd5\u78ba\u8a8d\u5168\u90e8\u8ab2\u7a0b\u5831\u50f9\uff0c\u8acb\u91cd\u65b0\u9078\u8ab2\u3002');
+              setBasketError('');
+              setBasket(items => changeBookingSelection(items, { slot, type, selectedLoc, myPrice }));
+              return;
+            }
             quotingRef.current = true; setStatus('quoting');
             try {
                 const result = await fetchAPI({ action: 'getBookingQuote', lineId: profile ? profile.userId : '', slotId: slot.id, coachType: type, location: selectedLoc });
@@ -978,6 +1130,7 @@ require('./i18n.js');
 
           const confirmBooking = async () => {
             if (!bookingTarget || !agreementAccepted || status === 'booking') return;
+            if (bookingTarget.items) return submitBatch();
             setStatus('booking');
             const result = await fetchAPI({
                 action: 'bookClass', accountBooking: true,
@@ -1004,11 +1157,13 @@ require('./i18n.js');
           const nextMonth = () => setCurrentMonth(new Date(year, month + 1, 1));
           const prevMonth = () => setCurrentMonth(new Date(year, month - 1, 1));
 
+          const inCurrentMonth = selectedDate.startsWith(String(year) + '-' + String(month + 1).padStart(2, '0') + '-');
           const dailySlots = slots.filter(slot => doesSlotMatchDate(slot, selectedDate) && (slot.title.startsWith('[\u5c08\u5c6c\u6559\u7df4\u8ab2]') ? studentCount <= 2 && Number(slot.remaining) >= 1 : Number(slot.remaining) >= studentCount));
 
           if (status === 'success') return (
-            <div className="p-8 text-center bg-white rounded-xl shadow-md m-6 md:m-10 border-t-4 border-emerald-500">
+            <div ref={successRef} role="status" className="p-8 text-center bg-white rounded-xl shadow-md m-6 md:m-10 border-t-4 border-emerald-500">
               <h2 className="text-2xl font-bold text-emerald-600 mb-4">&#x9810;&#x7d04;&#x6210;&#x529f;&#xff01;</h2>
+              {completedCount > 0 && <p className="text-lg font-semibold mb-3">&#x5df2;&#x9001;&#x51fa; {completedCount} &#x9805;&#x8ab2;&#x7a0b;</p>}
               <p className="text-gray-500 mb-6">&#x60a8;&#x7684;&#x8a02;&#x55ae;&#x76ee;&#x524d;&#x70ba;<span className="text-amber-600 font-bold mx-1">&#x5be9;&#x6838;&#x4e2d;</span><br/>&#x53ef;&#x5728;&#x672c;&#x9801;&#x4e0b;&#x65b9;&#x300c;&#x8ffd;&#x8e64;&#x4e2d;&#x9810;&#x7d04;&#x55ae;&#x300d;&#x67e5;&#x770b;&#x72c0;&#x614b;&#x3002;&#x5c08;&#x5c6c;&#x6559;&#x7df4;&#x8ab2;&#x8acb;&#x65bc;&#x73fe;&#x5834;&#x4ed8;&#x73fe;&#xff1b;&#x5718;&#x8ab2;&#x53ef;&#x5728;&#x9810;&#x7d04;&#x55ae;&#x88dc;&#x767b;&#x532f;&#x6b3e;&#x5f8c;&#x4e94;&#x78bc;&#x3002;</p>
               <button onClick={() => setStatus('idle')} className="w-full max-w-xs mx-auto bg-slate-800 text-white py-3 rounded-lg font-bold block transition hover:bg-slate-700">&#x7e7c;&#x7e8c;&#x9810;&#x7d04;</button>
             </div>
@@ -1022,14 +1177,15 @@ require('./i18n.js');
           return (
             <div>
             <BookingBrandIntroduction />
-            <BookingInstructions />
+            <BookingInstructions multi={multi} />
             {studentCount > 1 && <p className="booking-notice m-4 p-3 rounded-lg bg-emerald-50 text-emerald-900">&#x6b64;&#x5e33;&#x865f;&#x5171; {studentCount} &#x4f4d;&#x5b78;&#x751f;&#x3002;&#x5718;&#x8ab2;&#x9810;&#x7d04;&#x4f54;&#x7528; {studentCount} &#x500b;&#x540d;&#x984d;&#xff0c;&#x8cbb;&#x7528;&#x4f9d;&#x4eba;&#x6578;&#x52a0;&#x7e3d;&#xff1b;&#x5c08;&#x5c6c;&#x6559;&#x7df4;&#x8ab2;&#x9650;&#x540c;&#x5e33;&#x865f; 1&#xff5e;2 &#x4eba;&#xff0c;&#x5171;&#x7528;&#x4e00;&#x500b;&#x540d;&#x984d;&#xff0c;&#x6309;&#x6240;&#x9078;&#x65b9;&#x6848;&#x539f;&#x50f9;&#x6536;&#x8cbb;&#x3002;</p>}
+            {multi && <p className="px-4 md:px-8 pt-4 text-sm text-emerald-900 font-semibold">&#x53ef;&#x8de8;&#x65e5;&#x671f;&#x9078;&#x8ab2;&#xff0c;&#x52a0;&#x5165;&#x6e05;&#x55ae;&#x5f8c;&#x518d;&#x4e00;&#x8d77;&#x9810;&#x7d04;&#x3002;&#x9001;&#x51fa;&#x524d;&#x4e0d;&#x4fdd;&#x7559;&#x540d;&#x984d;&#x3002;</p>}
             <div className="booking-layout flex flex-col md:flex-row gap-0 md:gap-8 p-0 md:p-8 pb-10 relative">
               <div className="booking-calendar bg-white px-2 md:px-6 py-4 md:py-6 shadow-sm border-b md:border md:rounded-2xl w-full md:w-1/3 md:sticky md:top-6 h-fit">
                 <div className="flex justify-between items-center mb-4 px-4">
-                    <button onClick={prevMonth} className="font-bold text-gray-500 hover:text-emerald-600 px-4 py-1 bg-gray-100 rounded active:scale-95">&lt;</button>
+                    <button aria-label="&#x4e0a;&#x500b;&#x6708;" onClick={prevMonth} className="font-bold text-gray-500 hover:text-emerald-600 px-4 py-1 bg-gray-100 rounded active:scale-95">&lt;</button>
                     <div className="font-bold text-lg md:text-xl text-gray-800">{year}&#x5e74; {month + 1}&#x6708;</div>
-                    <button onClick={nextMonth} className="font-bold text-gray-500 hover:text-emerald-600 px-4 py-1 bg-gray-100 rounded active:scale-95">&gt;</button>
+                    <button aria-label="&#x4e0b;&#x500b;&#x6708;" onClick={nextMonth} className="font-bold text-gray-500 hover:text-emerald-600 px-4 py-1 bg-gray-100 rounded active:scale-95">&gt;</button>
                 </div>
                 <div className="grid grid-cols-7 text-center text-xs md:text-sm font-bold text-gray-400 mb-2">
                     <div>&#x65e5;</div><div>&#x4e00;</div><div>&#x4e8c;</div><div>&#x4e09;</div><div>&#x56db;</div><div>&#x4e94;</div><div>&#x516d;</div>
@@ -1047,10 +1203,11 @@ require('./i18n.js');
                       if (!hasAvailableGroupClass && !hasAvailableCoachSlot) return <div key={i} className="min-h-[76px]" aria-hidden="true" />;
                       const isSelected = dateStr === selectedDate;
                       const isToday = dateStr === formatDate(new Date());
+                      const inBasket = multi && basket.some(item => doesSlotMatchDate(item.slot, dateStr));
 
                       return (
-                        <button type="button" key={i} aria-label={`${dateStr} \u53ef\u9810\u7d04`} aria-describedby={`student-calendar-coaches-${dateStr}`} aria-pressed={isSelected} onClick={() => setSelectedDate(dateStr)} className="min-h-[76px] min-w-0 pb-1 flex flex-col items-center justify-start cursor-pointer relative active:scale-90 transition-transform">
-                          <span className={`w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded-full text-sm md:text-base transition-colors ${isSelected ? 'bg-emerald-600 text-white font-bold shadow-md' : isToday ? 'bg-emerald-100 text-emerald-800 font-bold' : 'text-gray-700 hover:bg-gray-100'}`}>
+                        <button type="button" key={i} aria-label={`${dateStr} \u53ef\u9810\u7d04${inBasket ? " \u5df2\u9078" : ""}`} aria-describedby={`student-calendar-coaches-${dateStr}`} aria-pressed={isSelected} onClick={() => setSelectedDate(dateStr)} className="min-h-[76px] min-w-0 pb-1 flex flex-col items-center justify-start cursor-pointer relative active:scale-90 transition-transform">
+                          <span className={`w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded-full text-sm md:text-base transition-colors ${inBasket ? 'ring-2 ring-emerald-600 ring-offset-2' : ''} ${isSelected ? 'bg-emerald-600 text-white font-bold shadow-md' : isToday ? 'bg-emerald-100 text-emerald-800 font-bold' : 'text-gray-700 hover:bg-gray-100'}`}>
                             {day}
                           </span>
                           <span className="flex gap-1 mt-1 justify-center w-full">
@@ -1065,6 +1222,7 @@ require('./i18n.js');
                     })}
                 </div>
                 <div className="flex justify-center gap-3 md:gap-4 mt-6 text-[10px] md:text-xs text-gray-500">
+                    {multi && basket.length > 0 && <span className="flex items-center gap-1.5"><span className="w-3 h-3 border-2 border-emerald-600 rounded-full" />&#x5df2;&#x9078;</span>}
                     <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-blue-500 rounded-full"></div>&#x5718;&#x8ab2;</div>
                     <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 bg-green-500 rounded-full"></div>&#x5c08;&#x5c6c;&#x6559;&#x7df4;&#x8ab2;</div>
                 </div>
@@ -1072,12 +1230,15 @@ require('./i18n.js');
 
               <div className="booking-slots p-4 md:p-0 w-full md:w-2/3">
                 <h3 className="font-bold text-gray-800 mb-4 ml-1 text-sm md:text-lg border-b-2 border-emerald-500 w-fit pb-1">&#x53ef;&#x9810;&#x7d04;&#x6642;&#x6bb5;</h3>
-                {dailySlots.length === 0 ? (
+                {!inCurrentMonth ? (
+                    <p className="p-6 text-center bg-white text-slate-600 rounded-xl">&#x8acb;&#x5728;&#x884c;&#x4e8b;&#x66c6;&#x9078;&#x64c7;&#x4e0a;&#x8ab2;&#x65e5;&#x671f;&#x3002;</p>
+                ) : dailySlots.length === 0 ? (
                     <div className="text-center text-gray-400 py-12 bg-white rounded-xl border border-dashed text-sm md:text-base">&#x672c;&#x65e5;&#x66ab;&#x7121;&#x53ef;&#x9810;&#x7d04;&#x6642;&#x6bb5;</div>
                 ) : (
                     <div className="space-y-4">
                         {dailySlots.map(slot => {
                           const isCoachSlot = slot.title.startsWith('[\u5c08\u5c6c\u6559\u7df4\u8ab2]');
+                          const chosen = multi && basket.find(item => item.slot.id === slot.id);
                           const isFull = isCoachSlot ? studentCount > 2 || Number(slot.remaining) < 1 : Number(slot.remaining) < studentCount;
 
                           const safeLocation = slot.location || '';
@@ -1111,7 +1272,7 @@ require('./i18n.js');
                                             &#x26a0;&#xfe0f; &#x6b64;&#x8cbb;&#x7528;&#x50c5;&#x542b;&#x6559;&#x7df4;&#x6559;&#x5b78;&#xff0c;<strong>&#x4e0d;&#x542b;&#x5834;&#x5730;&#x8cbb;&#xff1b;&#x5834;&#x5730;&#x8acb;&#x5b78;&#x54e1;&#x81ea;&#x884c;&#x9810;&#x7d04;&#x4e26;&#x652f;&#x4ed8;&#x5834;&#x5730;&#x8cbb;</strong>&#x3002;&#x672c;&#x7cfb;&#x7d71;&#x4e0d;&#x4ee3;&#x8a02;&#x5834;&#x5730;&#x3002;
                                           </div>
                                           <label className="block text-sm font-bold text-green-900 mb-2">&#x4e0a;&#x8ab2;&#x5834;&#x5730;&#xff08;&#x8acb;&#x5b78;&#x54e1;&#x81ea;&#x884c;&#x9810;&#x7d04;&#xff09;</label>
-                                          <select aria-label="&#x4e0a;&#x8ab2;&#x5834;&#x5730;&#xff08;&#x8acb;&#x5b78;&#x54e1;&#x81ea;&#x884c;&#x9810;&#x7d04;&#xff09;" className="w-full border border-green-200 p-2.5 rounded-lg bg-white text-base md:text-sm outline-none shadow-sm" value={selectedLoc} onChange={(e) => setStudentLocations(prev => ({...prev, [slot.id]: e.target.value}))}>
+                                          <select aria-label="&#x4e0a;&#x8ab2;&#x5834;&#x5730;&#xff08;&#x8acb;&#x5b78;&#x54e1;&#x81ea;&#x884c;&#x9810;&#x7d04;&#xff09;" className="w-full border border-green-200 p-2.5 rounded-lg bg-white text-base md:text-sm outline-none shadow-sm" disabled={status !== 'idle'} value={selectedLoc} onChange={(e) => changeLocation(slot.id, e.target.value)}>
                                               {availableLocs.map(loc => (
                                                   <option key={loc} value={loc}>{loc === '\u81ea\u7406\u5834\u5730(\u9700\u79c1\u8a0a\u78ba\u8a8d)' ? '\u5176\u4ed6\u5834\u5730(\u8acb\u5148\u79c1\u8a0a\u6559\u7df4)' : loc}</option>
                                               ))}
@@ -1125,14 +1286,14 @@ require('./i18n.js');
                                                 <span className={`font-bold text-sm md:text-base ${isFull ? 'text-gray-500' : 'text-green-700'}`}>1&#x5c0d;1 &#x6559;&#x7df4;&#x8ab2;</span>
                                                 <div className="mt-0.5"><span className={`${isFull ? 'text-gray-500' : 'text-emerald-600'} font-bold text-lg`}>&#x6bcf;&#x5e33;&#x865f; NT$ {my1v1}</span></div>
                                             </div>
-                                            <button onClick={() => handleBookClick(slot, '1\u5c0d1', selectedLoc)} disabled={(status==='booking' || status==='quoting') || isFull || (studentCount === 2 && !supportsSharedCoach)} className={`font-bold py-2 px-5 rounded-lg text-sm md:text-base active:scale-95 transition-transform ${isFull ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700'}`}>{isFull ? '\u5df2\u984d\u6eff' : '\u9810\u7d04 1\u5c0d1'}</button>
+                                            <button aria-pressed={multi ? chosen?.type === '1\u5c0d1' : undefined} onClick={() => handleBookClick(slot, '1\u5c0d1', selectedLoc)} disabled={(status==='booking' || status==='quoting') || isFull || (studentCount === 2 && !supportsSharedCoach)} className={`font-bold py-2 px-5 rounded-lg text-sm md:text-base active:scale-95 transition-transform ${isFull ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : chosen?.type === '1\u5c0d1' ? 'bg-slate-700 text-white' : 'bg-green-600 text-white hover:bg-green-700'}`}>{isFull ? '\u5df2\u984d\u6eff' : !multi ? '\u9810\u7d04 1\u5c0d1' : chosen?.type === '1\u5c0d1' ? '\u79fb\u9664' : '\u52a0\u5165 1\u5c0d1'}</button>
                                         </div>
                                         <div className={`flex-1 min-w-0 flex justify-between items-center p-3 rounded-lg border shadow-sm ${isFull ? 'bg-gray-100 border-gray-200' : 'bg-white border-green-100'}`}>
                                             <div className={isFull ? 'opacity-60' : ''}>
                                                 <span className={`font-bold text-sm md:text-base ${isFull ? 'text-gray-500' : 'text-green-700'}`}>1&#x5c0d;2 &#x6559;&#x7df4;&#x8ab2;</span>
                                                 <div className="mt-0.5"><span className={`${isFull ? 'text-gray-500' : 'text-emerald-600'} font-bold text-lg`}>&#x6bcf;&#x5e33;&#x865f; NT$ {my1v2}</span></div>
                                             </div>
-                                            <button onClick={() => handleBookClick(slot, '1\u5c0d2', selectedLoc)} disabled={(status==='booking' || status==='quoting') || isFull || (studentCount === 2 && !supportsSharedCoach)} className={`font-bold py-2 px-5 rounded-lg text-sm md:text-base active:scale-95 transition-transform ${isFull ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700'}`}>{isFull ? '\u5df2\u984d\u6eff' : '\u9810\u7d04 1\u5c0d2'}</button>
+                                            <button aria-pressed={multi ? chosen?.type === '1\u5c0d2' : undefined} onClick={() => handleBookClick(slot, '1\u5c0d2', selectedLoc)} disabled={(status==='booking' || status==='quoting') || isFull || (studentCount === 2 && !supportsSharedCoach)} className={`font-bold py-2 px-5 rounded-lg text-sm md:text-base active:scale-95 transition-transform ${isFull ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : chosen?.type === '1\u5c0d2' ? 'bg-slate-700 text-white' : 'bg-green-600 text-white hover:bg-green-700'}`}>{isFull ? '\u5df2\u984d\u6eff' : !multi ? '\u9810\u7d04 1\u5c0d2' : chosen?.type === '1\u5c0d2' ? '\u79fb\u9664' : '\u52a0\u5165 1\u5c0d2'}</button>
                                         </div>
                                     </div>
                                 </div>
@@ -1153,7 +1314,7 @@ require('./i18n.js');
                                   <div className="text-sm text-gray-500 mt-1">{slot.time} &#x2022; {safeLocation}</div>
                                   <p className="text-sm text-gray-600 mt-1 break-words">&#x6388;&#x8ab2;&#x6559;&#x7df4;&#xff1a;{slotCoachForDate(slot, selectedDate) || '\u672a\u6307\u5b9a'}</p><MonthlySessionSummary slot={slot} />
                                 </div>
-                                <button onClick={() => handleBookClick(slot)} disabled={(status==='booking' || status==='quoting') || isFull} className={`font-bold py-2.5 px-6 rounded-lg shadow-sm text-sm md:text-base active:scale-95 transition-transform whitespace-nowrap ${isFull ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>{isFull ? '\u5df2\u984d\u6eff' : '\u9810\u7d04'}</button>
+                                <button aria-pressed={multi ? Boolean(chosen) : undefined} onClick={() => handleBookClick(slot)} disabled={(status==='booking' || status==='quoting') || isFull} className={`font-bold py-2.5 px-6 rounded-lg shadow-sm text-sm md:text-base active:scale-95 transition-transform whitespace-nowrap ${isFull ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : Boolean(chosen) ? 'bg-slate-700 text-white' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>{isFull ? '\u5df2\u984d\u6eff' : !multi ? '\u9810\u7d04' : Boolean(chosen) ? '\u79fb\u9664' : '\u52a0\u5165\u6e05\u55ae'}</button>
                               </div>
                               <div className={`mt-4 pt-4 border-t flex items-center justify-between w-full ${isFull ? 'border-gray-200 opacity-60' : 'border-gray-100'}`}>
                                 <div className="flex flex-wrap items-baseline gap-2">
@@ -1175,24 +1336,29 @@ require('./i18n.js');
               {bookingTarget && !agreementAccepted && <BookingAgreement target={bookingTarget} onCancel={() => setBookingTarget(null)} onContinue={() => setAgreementAccepted(true)} />}
               {bookingTarget && agreementAccepted && (
                 <div className="fixed inset-0 bg-slate-900 bg-opacity-60 backdrop-blur-sm z-50 flex items-center justify-center p-3 md:p-4 overflow-y-auto">
-                    <div className="booking-confirmation bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto my-auto animate-[pulse_0.2s_ease-out_1]">
+                    <div role="dialog" aria-modal="true" aria-labelledby="booking-confirm-title" className="booking-confirmation bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto my-auto animate-[pulse_0.2s_ease-out_1]">
                         <div className="bg-slate-800 p-4 text-white">
-                            <h3 className="font-bold text-lg">&#x78ba;&#x8a8d;&#x9810;&#x7d04;&#x8cc7;&#x8a0a;</h3>
+                            <h3 id="booking-confirm-title" className="font-bold text-lg">&#x78ba;&#x8a8d;&#x9810;&#x7d04;&#x8cc7;&#x8a0a;</h3>
                         </div>
                         <div className="p-6 space-y-5">
+                            {bookingTarget.items ? <BookingLines items={orderLines} /> : <>
                             <div>
                                 <div className="text-sm text-gray-500 mb-1">&#x9810;&#x7d04;&#x9805;&#x76ee;</div>
                                 <div className="font-bold text-lg text-slate-800 leading-tight">{bookingTarget.titleDisplay}</div>
                                 <div className="text-sm text-emerald-600 font-bold mt-1.5">{bookingTarget.slot.date} {bookingTarget.slot.time}</div><MonthlySessionSummary slot={bookingTarget.slot} />
                             </div>
-                            <div>
-                                <div className="text-sm text-gray-500 mb-1">&#x61c9;&#x7e73;&#x91d1;&#x984d;</div>
-                                <div className="font-black text-2xl text-emerald-600">NT$ {bookingTarget.myPrice}&#xff08;&#x5171; {studentCount} &#x4eba;&#xff09;</div>
+                              <GroupQuotePrices quote={bookingTarget.quote} />
+                            </>}
+                            <div className="rounded-xl bg-slate-50 p-4 space-y-2">
+                              <h4 className="font-bold text-slate-800">&#x61c9;&#x7e73;&#x91d1;&#x984d;</h4>
+                              <p className="text-2xl font-black text-emerald-700">NT$ {totals.total}&#xff08;&#x5171; {studentCount} &#x4eba;&#xff09;</p>
+                              {totals.hasTransfer && <p className="font-bold">&#x532f;&#x6b3e;&#x5408;&#x8a08;&#x3000;NT$ {totals.transfer}</p>}
+                              {totals.hasCash && <p className="font-bold">&#x73fe;&#x5834;&#x73fe;&#x91d1;&#x5408;&#x8a08;&#x3000;NT$ {totals.cash}</p>}
                             </div>
-                            
-                            <GroupQuotePrices quote={bookingTarget.quote} />
-                            {bookingTarget.slot.title.startsWith('[\u5c08\u5c6c\u6559\u7df4\u8ab2]') && <p className="text-sm text-red-800 bg-red-50 border border-red-200 p-3 rounded-lg">&#x6b64;&#x91d1;&#x984d;&#x70ba;&#x6559;&#x7df4;&#x8cbb;&#xff0c;&#x4e0d;&#x542b;&#x5834;&#x5730;&#x8cbb;&#x3002;&#x5b78;&#x54e1;&#x9808;&#x81ea;&#x884c;&#x9810;&#x7d04;&#x4e0a;&#x8ab2;&#x5834;&#x5730;&#x4e26;&#x652f;&#x4ed8;&#x5834;&#x5730;&#x8cbb;&#xff0c;&#x672c;&#x7cfb;&#x7d71;&#x4e0d;&#x4ee3;&#x8a02;&#x5834;&#x5730;&#x3002;</p>}
-                            {bookingTarget.slot.title.startsWith('[\u5c08\u5c6c\u6559\u7df4\u8ab2]') ? <div className="bg-amber-50 border border-amber-200 rounded-lg p-4"><h4 className="font-bold text-amber-950">&#x4ed8;&#x6b3e;&#x65b9;&#x5f0f;&#xff1a;&#x73fe;&#x5834;&#x73fe;&#x91d1;&#x4ed8;&#x6b3e;</h4><p className="text-sm text-amber-900 mt-2">&#x8acb;&#x65bc;&#x4e0a;&#x8ab2;&#x7576;&#x5929;&#x73fe;&#x5834;&#x652f;&#x4ed8;&#x6559;&#x7df4;&#x8cbb;&#xff0c;&#x4e0d;&#x9700;&#x4e8b;&#x5148;&#x532f;&#x6b3e;&#x6216;&#x586b;&#x5beb;&#x532f;&#x6b3e;&#x5f8c;&#x4e94;&#x78bc;&#x3002;&#x9810;&#x7d04;&#x4ecd;&#x9700;&#x6559;&#x7df4;&#x78ba;&#x8a8d;&#x3002;</p></div> : <>
+                            {totals.hasCash && <p className="text-sm text-red-800 bg-red-50 border border-red-200 p-3 rounded-lg">&#x6b64;&#x91d1;&#x984d;&#x70ba;&#x6559;&#x7df4;&#x8cbb;&#xff0c;&#x4e0d;&#x542b;&#x5834;&#x5730;&#x8cbb;&#x3002;&#x5b78;&#x54e1;&#x9808;&#x81ea;&#x884c;&#x9810;&#x7d04;&#x4e0a;&#x8ab2;&#x5834;&#x5730;&#x4e26;&#x652f;&#x4ed8;&#x5834;&#x5730;&#x8cbb;&#xff0c;&#x672c;&#x7cfb;&#x7d71;&#x4e0d;&#x4ee3;&#x8a02;&#x5834;&#x5730;&#x3002;</p>}
+                            {totals.hasCash && <p className="text-sm bg-amber-50 text-amber-900 rounded-lg p-3">&#x5c08;&#x5c6c;&#x6559;&#x7df4;&#x8ab2;&#x8acb;&#x65bc;&#x4e0a;&#x8ab2;&#x7576;&#x5929;&#x4ed8;&#x73fe;&#xff0c;&#x8acb;&#x52ff;&#x532f;&#x5165;&#x6559;&#x7df4;&#x8cbb;&#x3002;</p>}
+                            {totals.hasTransfer && <>
+                              {orderLines.filter(item => !item.type).length > 1 && <p className="text-sm text-emerald-800">&#x5718;&#x8ab2;&#x53ef;&#x5408;&#x4f75;&#x532f;&#x6b3e;&#xff0c;&#x4ee5;&#x4e0b;&#x5f8c;&#x4e94;&#x78bc;&#x6703;&#x5957;&#x7528;&#x5230;&#x672c;&#x6b21;&#x6240;&#x6709;&#x5718;&#x8ab2;&#x3002;</p>}
                             <div className="bg-emerald-50 p-3 rounded-lg border border-emerald-100">
                                 <div className="text-xs font-bold text-emerald-700 mb-1">&#x8acb;&#x532f;&#x6b3e;&#x81f3;&#x4ee5;&#x4e0b;&#x6307;&#x5b9a;&#x5e33;&#x6236;&#xff1a;</div>
                                 <div className="text-sm text-slate-700">&#x9280;&#x884c;&#x4ee3;&#x865f;&#xff1a;<span className="font-bold text-slate-900">391</span></div>
@@ -1216,7 +1382,7 @@ require('./i18n.js');
                             </>}
                         </div>
                         <div className="flex border-t border-gray-100">
-                            <button onClick={() => setBookingTarget(null)} className="flex-1 min-w-0 py-4 font-bold text-gray-500 hover:bg-gray-50 border-r border-gray-100 transition">&#x53d6;&#x6d88;</button>
+                            <button disabled={status === 'booking'} onClick={() => setBookingTarget(null)} className="flex-1 min-w-0 py-4 font-bold text-gray-500 hover:bg-gray-50 border-r border-gray-100 transition">&#x53d6;&#x6d88;</button>
                             <button onClick={confirmBooking} disabled={status === 'booking'} className="flex-1 min-w-0 py-4 font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition active:scale-95 disabled:opacity-50">
                                 {status === 'booking' ? '\u8655\u7406\u4e2d...' : '\u78ba\u5b9a\u9001\u51fa'}
                             </button>
@@ -1224,7 +1390,9 @@ require('./i18n.js');
                     </div>
                 </div>
               )}
-            </div></div>
+            </div>
+            {multi && basket.length > 0 && !bookingTarget && <BookingBasket error={basketError} items={basket} open={basketOpen} setOpen={setBasketOpen} remove={removeCourse} busy={status !== 'idle'} checkout={checkout} />}
+            </div>
           );
         };
 

@@ -36,7 +36,7 @@ const ADMIN_LINE_IDS = ["U3a76953e63578ec8607297044ac54e5a"];
 const DEFAULT_LINE_LOGIN_CHANNEL_ID = '2012115245';
 const API_SECURITY_VERSION = 2;
 const ADMIN_API_ACTIONS = ['getCoachData', 'getPaymentSummary', 'getPricingPreview', 'getStudentProfile', 'getHistoricalBookingOptions', 'coachAddHistoricalBooking', 'coachRegisterMonthly', 'coachRegisterSingle', 'addSlot', 'deleteSlot', 'approveBooking', 'addLog', 'deleteBooking', 'getMonthlyLeaves', 'registerMonthlyLeave', 'arrangeMonthlyMakeup', 'cancelBooking', 'updateSlot', 'confirmCashPayment', 'addTeachingCoach', 'updateTeachingCoach', 'setStudentGroupPrices', 'addStudentTuitionAdjustment', 'addVenueExpense', 'updateVenueExpense', 'cancelVenueExpense'];
-const MEMBER_API_ACTIONS = ['checkUser', 'registerUser', 'completeAccountRegistration', 'getSlots', 'getBookingQuote', 'bookClass', 'getStudentStats', 'updatePayment'];
+const MEMBER_API_ACTIONS = ['checkUser', 'registerUser', 'completeAccountRegistration', 'getSlots', 'getBookingQuote', 'getBookingBatchQuote', 'bookClasses', 'bookClass', 'getStudentStats', 'updatePayment'];
 
 function authenticatedActor_(accessToken) {
   if (typeof accessToken !== 'string' || !accessToken) throw new Error('請重新登入 LINE。');
@@ -98,7 +98,7 @@ function doPost(e) {
     const action = payload.action;
     // LINE 回傳的身分才是授權依據；不採信 lineId、isAdmin 或任何前端權限旗標。
     const actor = authorizeRequest_(payload);
-    const writeActions = ["registerUser", "completeAccountRegistration", "bookClass", "coachRegisterMonthly", "coachRegisterSingle", "addSlot", "deleteSlot", "approveBooking", "updatePayment", "addLog", "deleteBooking", "registerMonthlyLeave", "arrangeMonthlyMakeup", "cancelBooking", "updateSlot", "confirmCashPayment", "addTeachingCoach", "updateTeachingCoach", "setStudentGroupPrices"];
+    const writeActions = ["registerUser", "completeAccountRegistration", "bookClass", "bookClasses", "coachRegisterMonthly", "coachRegisterSingle", "addSlot", "deleteSlot", "approveBooking", "updatePayment", "addLog", "deleteBooking", "registerMonthlyLeave", "arrangeMonthlyMakeup", "cancelBooking", "updateSlot", "confirmCashPayment", "addTeachingCoach", "updateTeachingCoach", "setStudentGroupPrices"];
     if (writeActions.includes(action) || ['coachAddHistoricalBooking', 'getSlots', 'getCoachData', 'getPaymentSummary', 'addStudentTuitionAdjustment', 'addVenueExpense', 'updateVenueExpense', 'cancelVenueExpense'].includes(action)) {
       const candidate = LockService.getScriptLock();
       if (!candidate.tryLock(30000)) throw new Error("系統忙碌中，請稍後再試。");
@@ -189,6 +189,7 @@ function doPost(e) {
       requestLock.releaseLock();
       requestLock = null;
       result = slotList_(ss, snapshot, coaches, actor, account, prices);
+      if (account) result.batchBookingVersion = 1;
       if (tracking) {
         if (!account) throw new Error('找不到帳號學生資料，請重新登入。');
         const groups = studentBookingLists_(ss, snapshot, payload.lineId, accountStudents_(account), false);
@@ -221,42 +222,14 @@ function doPost(e) {
     }
     
     else if (action === "bookClass" || action === "coachRegisterMonthly" || action === "coachRegisterSingle") {
-      const coachMonthly = action === "coachRegisterMonthly";
-      const coachSingle = action === "coachRegisterSingle";
-      const coachRegistration = coachMonthly || coachSingle;
       const snapshot = cleanupEmptyCoursesBeforeBooking_(ss, payload.slotId);
-      const bookedSlot = validateBookingSlot_(ss, payload, snapshot.slots);
-      const sheetBookings = ss.getSheetByName(SHEET_BOOKINGS);
-      const sheetSlots = ss.getSheetByName(SHEET_SLOTS);
-      const quote = bookingQuote_(ss, payload, actor, false, bookedSlot.row, null, null, snapshot.slots[0]);
-      const students = quote.students;
-      {
-        const rows = snapshot.bookings;
-        if (rows.slice(1).some(row => row[1] === payload.slotId && row[2] === payload.lineId && row[5] !== '已取消' && students.some(student => studentMatches_(row[9], row[3], student)))) throw new Error(coachMonthly ? '所選學生已登記此月繳團課，請勿重複登記。' : '此學員已預約此課程，請勿重複登記。');
-      }
-      const isCoach = quote.isCoach, seats = quote.seatsRequired, price = quote.unitPrice;
-      if (payload.expectedTotalPrice != null && (!Number.isFinite(Number(payload.expectedTotalPrice)) || Math.round(Number(payload.expectedTotalPrice) * 100) !== Math.round(quote.totalPrice * 100))) throw new Error('課程價格已有變更，請重新讀取並確認報價。');
-      if (!isCoach && payload.expectedStudentPrices != null && (!Array.isArray(payload.expectedStudentPrices) || payload.expectedStudentPrices.length !== quote.studentPrices.length || payload.expectedStudentPrices.some(function(item, index) { return !item || item.studentId !== quote.studentPrices[index].studentId || !Number.isFinite(Number(item.price)) || Math.round(Number(item.price) * 100) !== Math.round(quote.studentPrices[index].price * 100); }))) throw new Error('課程價格已有變更，請重新讀取並確認報價。');
-      if (payload.expectedMonthlyScheduleKey != null && payload.expectedMonthlyScheduleKey !== quote.monthlyScheduleKey) throw new Error('課程日期或授課教練已有變更，請重新讀取並確認排程。');
-      const suppliedPaymentCode = ['現場現金', '現金已收'].includes(payload.paymentCode) ? '' : (payload.paymentCode || '');
-      if (!isCoach && suppliedPaymentCode !== '' && !/^\d{5}$/.test(String(suppliedPaymentCode))) throw new Error('匯款後五碼必須為五位數字。');
-      const paymentCode = isCoach ? '現場現金' : String(suppliedPaymentCode);
-      accountReserveColumn_(sheetBookings, 10, '學生編號', snapshot.bookings);
-      if (isCoach) accountReserveColumn_(sheetBookings, 11, '專屬教練課預約組別', snapshot.bookings);
-      const groupId = isCoach ? Utilities.getUuid() : '';
-      const totalCents = Math.round(price * 100);
-      const firstRow = snapshot.bookings.length + 1;
-      try {
-        students.forEach((student, index) => sheetBookings.appendRow([new Date(), payload.slotId, payload.lineId, student.name + (isCoach ? ' [' + (payload.coachType || '1對1') + ' - ' + (payload.location || '') + ']' : ''), isCoach ? (Math.floor(totalCents / students.length) + (index < totalCents % students.length ? 1 : 0)) / 100 : quote.studentPrices[index].price, '審核中', paymentCode, Utilities.getUuid(), '', student.id, groupId]));
-        sheetSlots.getRange(bookedSlot.index, 7).setValue(Number(bookedSlot.row[6]) - seats);
-        SpreadsheetApp.flush();
-      } catch (error) {
-        const lastRow = sheetBookings.getDataRange().getValues().length;
-        for (let row = lastRow; row >= firstRow; row--) sheetBookings.deleteRow(row);
-        sheetSlots.getRange(bookedSlot.index, 7).setValue(bookedSlot.row[6]);
-        throw new Error('預約未完成，請重新讀取後再試。');
-      }
-      result = { status: 'success', registeredCount: students.length, totalPrice: quote.totalPrice };
+      const plan = prepareBooking_(ss, payload, actor, snapshot);
+      writeBookingPlans_(ss, snapshot, [plan], false);
+      result = { status: 'success', registeredCount: plan.quote.students.length, totalPrice: plan.quote.totalPrice };
+    }
+
+    else if (action === 'getBookingBatchQuote' || action === 'bookClasses') {
+      result = studentBookingBatch_(ss, payload, actor);
     }
 
     else if (action === "addSlot") {
@@ -762,6 +735,154 @@ function bookingQuote_(ss, payload, actor, forDisplay, suppliedSlot, suppliedAcc
   if (!forDisplay && !eligible) throw new Error(isCoach && students.length > 2 ? '專屬教練課限同帳號 1～2 位學生預約。' : '剩餘名額不足或課程名額資料異常。');
   var total = isCoach ? unitPrice : studentPrices.reduce(function(sum, item) { return sum + Math.round(item.price * 100); }, 0) / 100;
   return { monthlyScheduleKey: monthlyScheduleKey, students: students.map(function(student) { return { id: student.id, name: student.name }; }), isCoach: isCoach, unitPrice: unitPrice, studentPrices: studentPrices, totalPrice: total, regularTotalPrice: isCoach ? regular : Math.round(regular * 100) * students.length / 100, participantCount: students.length, seatsRequired: seats, eligible: eligible, coachPlans: plans };
+}
+
+// 單堂、代登記與跨日期預約共用名額、重複預約及報價檢查。此步驟不寫入試算表。
+function prepareBooking_(ss, payload, actor, snapshot, account, prices) {
+  const bookedSlot = validateBookingSlot_(ss, payload, snapshot.slots);
+  const quote = bookingQuote_(ss, payload, actor, false, bookedSlot.row, account, prices, snapshot.slots[0]);
+  const students = quote.students;
+  const duplicate = snapshot.bookings.some((row, index) =>
+    index > 0 && String(row[1]) === payload.slotId && row[2] === payload.lineId && row[5] !== '已取消' &&
+    students.some(student => studentMatches_(row[9], row[3], student)));
+  if (duplicate) throw new Error(payload.action === 'coachRegisterMonthly' ? '所選學生已登記此月繳團課，請勿重複登記。' : '此學員已預約此課程，請勿重複登記。');
+  const isCoach = quote.isCoach;
+  if (payload.expectedTotalPrice != null && (!Number.isFinite(Number(payload.expectedTotalPrice)) || Math.round(Number(payload.expectedTotalPrice) * 100) !== Math.round(quote.totalPrice * 100))) throw new Error('課程價格已有變更，請重新讀取並確認報價。');
+  if (!isCoach && payload.expectedStudentPrices != null && (!Array.isArray(payload.expectedStudentPrices) || payload.expectedStudentPrices.length !== quote.studentPrices.length || payload.expectedStudentPrices.some(function(item, index) { return !item || item.studentId !== quote.studentPrices[index].studentId || !Number.isFinite(Number(item.price)) || Math.round(Number(item.price) * 100) !== Math.round(quote.studentPrices[index].price * 100); }))) throw new Error('課程價格已有變更，請重新讀取並確認報價。');
+  if (payload.expectedMonthlyScheduleKey != null && payload.expectedMonthlyScheduleKey !== quote.monthlyScheduleKey) throw new Error('課程日期或授課教練已有變更，請重新讀取並確認排程。');
+  const suppliedPaymentCode = ['現場現金', '現金已收'].includes(payload.paymentCode) ? '' : (payload.paymentCode || '');
+  if (!isCoach && suppliedPaymentCode !== '' && !/^\d{5}$/.test(String(suppliedPaymentCode))) throw new Error('匯款後五碼必須為五位數字。');
+  const paymentCode = isCoach ? '現場現金' : String(suppliedPaymentCode);
+  return { bookedSlot, quote, payload, paymentCode };
+}
+
+function bookingRows_(plan) {
+  const { quote, payload, paymentCode } = plan;
+  const groupId = quote.isCoach ? Utilities.getUuid() : '';
+  const cents = Math.round(quote.totalPrice * 100);
+  const count = quote.students.length;
+  return quote.students.map((student, index) => {
+    const note = quote.isCoach ? ' [' + (payload.coachType || '1對1') + ' - ' + (payload.location || '') + ']' : '';
+    const amount = quote.isCoach
+      ? (Math.floor(cents / count) + (index < cents % count ? 1 : 0)) / 100
+      : quote.studentPrices[index].price;
+    return [new Date(), payload.slotId, payload.lineId, student.name + note, amount, '審核中', paymentCode, Utilities.getUuid(), '', student.id, groupId];
+  });
+}
+
+// 持有 ScriptLock，所有項目檢查完成才寫入。只回復這次的訂單範圍及已嘗試修改的名額。
+function writeBookingPlans_(ss, snapshot, plans, batch) {
+  const bookings = ss.getSheetByName(SHEET_BOOKINGS);
+  const slots = ss.getSheetByName(SHEET_SLOTS);
+  const rows = plans.flatMap(bookingRows_);
+  const firstRow = snapshot.bookings.length + 1;
+  const hasPrivate = plans.some(plan => plan.quote.isCoach);
+  accountReserveColumn_(bookings, 10, '學生編號', snapshot.bookings);
+  if (hasPrivate) accountReserveColumn_(bookings, 11, '專屬教練課預約組別', snapshot.bookings);
+  const counters = [];
+  let range;
+  try {
+    if (batch) {
+      const maxRows = bookings.getMaxRows();
+      const required = firstRow + rows.length - 1;
+      if (required > maxRows) bookings.insertRowsAfter(maxRows, required - maxRows);
+      const width = hasPrivate ? 11 : 10;
+      range = bookings.getRange(firstRow, 1, rows.length, width);
+      range.setValues(rows.map(row => row.slice(0, width)));
+    } else {
+      rows.forEach(row => bookings.appendRow(row));
+    }
+    for (const { bookedSlot, quote } of plans) {
+      const counter = slots.getRange(bookedSlot.index, 7);
+      const previous = bookedSlot.row[6];
+      counters.push({ counter, previous });
+      counter.setValue(Number(previous) - quote.seatsRequired);
+    }
+    SpreadsheetApp.flush();
+  } catch (error) {
+    let incomplete = false;
+    const recover = fn => { try { fn(); } catch (_) { incomplete = true; } };
+    if (range) recover(() => range.clearContent());
+    if (!batch) recover(() => {
+      const lastRow = Math.min(bookings.getDataRange().getValues().length, firstRow + rows.length - 1);
+      for (let row = lastRow; row >= firstRow; row--) bookings.deleteRow(row);
+    });
+    counters.forEach(({ counter, previous }) => recover(() => counter.setValue(previous)));
+    recover(() => SpreadsheetApp.flush());
+    if (incomplete) throw new Error('無法確認預約結果，請先聯絡教練核對，請勿重複送出。');
+    throw new Error('預約未完成，請重新讀取後再試。');
+  }
+}
+
+function checkBatchTimes_(row, byDate) {
+  const dates = emptyCourseDates_(row[2]);
+  const time = privateSlotTimeKey_(row[3]);
+  if (!dates.length || !time) throw new Error('課程日期或時間不完整，請聯絡教練。');
+  const [h, m, endH, endM] = time.split(':').map(Number);
+  const start = h * 60 + m, end = endH * 60 + endM;
+  if (h > 23 || endH > 23 || m > 59 || endM > 59 || start >= end) throw new Error('課程日期或時間不完整，請聯絡教練。');
+  for (const date of dates) {
+    const periods = byDate.get(date) || [];
+    if (periods.some(p => p.start < end && start < p.end)) throw new Error(date + ' 所選課程時間重疊，請調整選課。');
+    periods.push({ start, end });
+    byDate.set(date, periods);
+  }
+}
+
+function studentBookingBatch_(ss, payload, actor) {
+  const submitting = payload.action === 'bookClasses';
+  const items = payload.items;
+  if (!Array.isArray(items) || !items.length) throw new Error('請先選擇課程。');
+  if (payload.kind != null || payload.studentIds != null) throw new Error('一般預約依帳號全部學員登記。');
+  if (payload.paymentCode != null && (typeof payload.paymentCode !== 'string' || !/^(?:[0-9]{5})?$/.test(payload.paymentCode))) throw new Error('匯款後五碼必須為五位數字。');
+  const ids = new Set();
+  for (const item of items) {
+    if (!item || typeof item.slotId !== 'string' || !item.slotId || ids.has(item.slotId)) throw new Error('請選擇有效且不重複的課程。');
+    ids.add(item.slotId);
+    if (item.lineId != null || item.studentIds != null || item.kind != null || item.action != null) throw new Error('一般預約依帳號全部學員登記。');
+    if ((item.coachType != null && typeof item.coachType !== 'string') || (item.location != null && typeof item.location !== 'string')) throw new Error('請選擇教練課類型及場地。');
+  }
+  const snapshot = scheduleRows_(ss);
+  const expired = new Set(expiredEmptyCourses_(snapshot, Date.now()).map(course => course.id));
+  const account = accountFor_(ss, payload.lineId);
+  if (!account) throw new Error('找不到帳號學生資料，請重新登入。');
+  const prices = studentGroupPriceData_(ss);
+  const coaches = new Map(teachingCoaches_(ss).map(coach => [coach.id, coach.name]));
+  const byDate = new Map();
+  const plans = items.map((item, index) => {
+    try {
+      if (expired.has(item.slotId)) throw new Error('此課程已截止預約。');
+      const input = {
+        action: 'bookClass', lineId: payload.lineId, slotId: item.slotId,
+        coachType: item.coachType, location: item.location, paymentCode: payload.paymentCode
+      };
+      const plan = prepareBooking_(ss, input, actor, snapshot, account, prices);
+      const row = plan.bookedSlot.row;
+      if (items.length > 1) checkBatchTimes_(row, byDate);
+      const slot = slotFromRow_(row, snapshot.slots[0], coaches);
+      delete slot.prices;
+      const quote = plan.quote;
+      if (quote.isCoach) {
+        if (!item.coachType) throw new Error('請選擇教練課類型。');
+        slot.title = '[專屬教練課]';
+        slot.location = item.location;
+      } else if (item.coachType || item.location) throw new Error('課程類型已有變更，請重新選課。');
+      // 名額仍足夠時，其他人的預約不會讓本次報價失效。
+      const key = JSON.stringify([item.slotId, slot.title, slot.date, slot.time, slot.location, slot.teachingCoachId,
+        item.coachType || '', quote.monthlyScheduleKey, quote.students.map(s => s.id),
+        quote.totalPrice, quote.studentPrices.map(s => [s.studentId, s.price])]);
+      if (submitting && item.expectedKey !== key) throw new Error('課程或價格已有變更，請重新確認。');
+      return { ...plan, slot, key };
+    } catch (error) {
+      throw new Error('#' + (index + 1) + ' ' + error.message);
+    }
+  });
+  const totalPrice = plans.reduce((sum, plan) => sum + Math.round(plan.quote.totalPrice * 100), 0) / 100;
+  if (!submitting) {
+    return { status: 'success', totalPrice, items: plans.map(({ slot, quote, key }) => ({ slot, quote, key })) };
+  }
+  writeBookingPlans_(ss, snapshot, plans, true);
+  return { status: 'success', totalPrice, courseCount: plans.length, registeredCount: plans.reduce((sum, plan) => sum + plan.quote.students.length, 0) };
 }
 
 function validateNewSlot_(payload) {
