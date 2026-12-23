@@ -137,12 +137,14 @@ test('invalid or ambiguous dates and times never cause deletion', () => {
     assert.equal(f.context.cleanupEmptyCourses().deletedSlotIds.length, 0, time);
   }
 });
-test('read APIs clean under the shared lock and omit removed courses', () => {
+test('reads hide expired courses without deleting rows, scheduled cleanup removes them later', () => {
   for (const action of ['getSlots', 'getCoachData']) {
     const f = fixture(); const result = f.run({ action, accessToken:'coach-token' });
-    assert.equal(result.status, 'success'); assert.equal(f.rows['可用時段'].length, 1);
+    assert.equal(result.status, 'success'); assert.equal(f.rows['可用時段'].length, 2);
     if (action === 'getSlots') assert.equal(result.slots.length, 0);
     assert.deepEqual(f.state(), { locked: false, locks: 1, releases: 1 });
+    assert.deepEqual(Array.from(f.context.cleanupEmptyCourses().deletedSlotIds), ['empty']);
+    assert.equal(f.rows['可用時段'].length, 1);
   }
 });
 test('stale student and coach registrations cannot book an empty class at or after cutoff', () => {

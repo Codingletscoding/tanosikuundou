@@ -836,32 +836,58 @@ require('./i18n.js');
             </div>;
         };
 
-        const StudentBookingTracking = ({ lineId, students, revision }) => {
-            const [groups, setGroups] = useState([]);
-            const [loading, setLoading] = useState(true);
-            const [error, setError] = useState('');
-            const requestRef = React.useRef(0);
-            const fetchTracking = async () => {
-                const requestId = ++requestRef.current;
-                setLoading(true); setError('');
-                try {
-                    if (!lineId) throw new Error('\u7121\u6cd5\u78ba\u8a8d\u5e33\u865f\uff0c\u8acb\u91cd\u65b0\u767b\u5165\u3002');
-                    const results = await Promise.all(students.map(async student => {
-                        const result = await fetchAPI({ action: 'getStudentStats', lineId, studentId: student.id });
-                        if (result.status !== 'success' || !Array.isArray(result.bookings)) throw new Error(result.message || '\u9810\u7d04\u7d00\u9304\u8b80\u53d6\u5931\u6557\uff0c\u8acb\u91cd\u8a66\u3002');
-                        return { student, bookings: result.bookings };
-                    }));
-                    if (requestId === requestRef.current) setGroups(results);
-                } catch (error) {
-                    if (requestId === requestRef.current) setError(error.message);
-                } finally {
-                    if (requestId === requestRef.current) setLoading(false);
-                }
-            };
+        // Older deployments provide the same data through separate calls.
+        let supportsDashboard = false;
+        const loadCoachSchedule = async () => {
+            if (!supportsDashboard) return Promise.all([fetchAPI({ action: 'getCoachData' }), fetchAPI({ action: 'getSlots' })]);
+            const data = await fetchAPI({ action: 'getCoachData', scheduleOnly: true });
+            if (data.status !== 'success') return [data, data];
+            return [data, data.slotData || await fetchAPI({ action: 'getSlots' })];
+        };
+
+        const trackingGroups = async (lineId, students, schedule) => {
+            const failure = '\u9810\u7d04\u7d00\u9304\u8b80\u53d6\u5931\u6557\uff0c\u8acb\u91cd\u8a66\u3002';
+            if (schedule && schedule.status !== 'success') throw new Error(schedule.message || failure);
+            if (schedule?.tracking !== undefined) {
+                if (!Array.isArray(schedule.tracking) || schedule.tracking.length !== students.length) throw new Error(failure);
+                return students.map(student => {
+                    const group = schedule.tracking.find(entry => entry.studentId === student.id);
+                    if (!Array.isArray(group?.bookings)) throw new Error(failure);
+                    return { student, bookings: group.bookings };
+                });
+            }
+            return Promise.all(students.map(async student => {
+                const result = await fetchAPI({ action: 'getStudentStats', lineId, studentId: student.id });
+                if (result.status !== 'success' || !Array.isArray(result.bookings)) throw new Error(result.message || failure);
+                return { student, bookings: result.bookings };
+            }));
+        };
+
+        const StudentBookingPage = ({ profile, userRecord }) => {
+            const lineId = profile.userId;
+            const [schedule, setSchedule] = useState(null);
+            const [tracking, setTracking] = useState(null);
+            const [revision, setRevision] = useState(0);
+            const refresh = () => { setSchedule(null); setTracking(null); setRevision(n => n + 1); };
             useEffect(() => {
-                fetchTracking();
-                return () => { requestRef.current++; };
-            }, [lineId, students, revision]);
+                let active = true;
+                const slots = fetchAPI({ action: 'getSlots', lineId, includeTracking: supportsDashboard });
+                slots.then(result => { if (active) setSchedule(result); });
+                // Keep the old API requests parallel until the server supports combined reads.
+                const combined = supportsDashboard ? slots : Promise.resolve(null);
+                combined.then(result => active && trackingGroups(lineId, userRecord.students, result))
+                    .then(groups => { if (active) setTracking({ groups }); })
+                    .catch(error => { if (active) setTracking({ error: error.message }); });
+                return () => { active = false; };
+            }, [lineId, userRecord.students, revision]);
+            return <>
+                <StudentBookingView profile={profile} userRecord={userRecord} schedule={schedule} refresh={refresh} />
+                <StudentBookingTracking groups={tracking?.groups} error={tracking?.error} loading={!tracking} fetchTracking={refresh} />
+                <VenueAddresses />
+            </>;
+        };
+
+        const StudentBookingTracking = ({ groups, loading, error, fetchTracking }) => {
             return <section aria-labelledby="booking-tracking-title" className="m-4 md:mx-8 mb-8 bg-white rounded-2xl shadow-sm border p-5 md:p-6">
                 <h3 id="booking-tracking-title" className="font-bold text-slate-800 mb-4 text-base md:text-lg">&#x8ffd;&#x8e64;&#x4e2d;&#x9810;&#x7d04;&#x55ae; <span className="text-xs text-gray-400 font-normal">&#xff08;&#x5b8c;&#x8ab2;&#x5f8c;&#x81ea;&#x52d5;&#x96b1;&#x85cf;&#xff09;</span></h3>
                 {loading ? <p role="status" className="text-gray-500">&#x8b80;&#x53d6;&#x9810;&#x7d04;&#x7d00;&#x9304;&#x4e2d;...</p> : error ? <div role="alert"><p>{error}</p><button onClick={fetchTracking} className="mt-3 border rounded-lg p-3">&#x91cd;&#x65b0;&#x8b80;&#x53d6;&#x9810;&#x7d04;&#x55ae;</button></div> : <div className="tracking-groups space-y-6">
@@ -921,9 +947,9 @@ require('./i18n.js');
             <ul className="space-y-1 mt-2">{slot.monthlySessions.map(session => <li key={session.date} className="break-words">{session.date} &#xb7; {session.teachingCoachName || '\u672a\u6307\u5b9a'}</li>)}</ul>
         </details>;
 
-        const StudentBookingView = ({ profile, userRecord, onBooked }) => {
-          const [slots, setSlots] = useState([]);
-          const [supportsSharedCoach, setSupportsSharedCoach] = useState(false);
+        const StudentBookingView = ({ profile, userRecord, schedule, refresh }) => {
+          const slots = React.useMemo(() => Array.isArray(schedule?.slots) ? schedule.slots.filter(s => s.id && s.title && s.date) : [], [schedule]);
+          const supportsSharedCoach = schedule?.coachAccountPricingVersion === 1;
           const [status, setStatus] = useState('idle');
           const [currentMonth, setCurrentMonth] = useState(new Date());
           const [selectedDate, setSelectedDate] = useState(formatDate(new Date()));
@@ -934,17 +960,6 @@ require('./i18n.js');
           const studentCount = validateAccountRecord(userRecord).students.length;
           const userLevel = userRecord ? (userRecord.level || 1) : 1;
 
-          useEffect(() => {
-            fetchAPI({ action: 'getSlots', lineId: profile ? profile.userId : '' }).then(res => {
-                if (res.status !== 'success') { alert(res.message || '\u8ab2\u7a0b\u8b80\u53d6\u5931\u6557'); return; }
-                if (res.studentGroupPricingVersion !== 1) { alert('\u500b\u4eba\u5718\u8ab2\u50f9\u683c\u5c1a\u672a\u555f\u7528\uff0c\u8acb\u806f\u7d61\u7ba1\u7406\u54e1\u66f4\u65b0\u5f8c\u7aef\u3002'); return; }
-                if (res.monthlyUniformPricingVersion !== 1) { alert('\u6708\u7e73\u7d71\u4e00\u50f9\u683c\u5c1a\u672a\u555f\u7528\uff0c\u8acb\u5148\u66f4\u65b0\u5f8c\u7aef\u3002'); return; }
-                const validSlots = (res.slots || []).filter(s => s.id && s.title && s.date);
-                setSlots(validSlots);
-                setSupportsSharedCoach(res.coachAccountPricingVersion === 1);
-            });
-          }, []);
-
           const quotingRef = React.useRef(false);
           const handleBookClick = async (slot, type = null, selectedLoc = null) => {
             if (quotingRef.current || status === 'booking') return;
@@ -954,8 +969,7 @@ require('./i18n.js');
                 if (result.status !== 'success' || !result.quote?.eligible) throw new Error(result.message || '\u7121\u6cd5\u53d6\u5f97\u8ab2\u7a0b\u5831\u50f9\uff0c\u8acb\u91cd\u65b0\u8b80\u53d6\u3002');
                 const quote = result.quote;
                 if (slot.priceQuote?.monthlyScheduleKey && quote.monthlyScheduleKey !== slot.priceQuote.monthlyScheduleKey) {
-                    const fresh = await fetchAPI({ action: 'getSlots', lineId: profile ? profile.userId : '' });
-                    if (fresh.status === 'success') setSlots((fresh.slots || []).filter(item => item.id && item.title && item.date));
+                    refresh();
                     throw new Error('\u8ab2\u7a0b\u65e5\u671f\u6216\u6388\u8ab2\u6559\u7df4\u5df2\u6709\u8b8a\u66f4\uff0c\u8acb\u91cd\u65b0\u8b80\u53d6\u4e26\u78ba\u8a8d\u6392\u7a0b\u3002');
                 }
                 const titleDisplay = type ? `\u5c08\u5c6c\u6559\u7df4\u8ab2 (${type} \u65bc ${selectedLoc})` : slot.title;
@@ -982,7 +996,7 @@ require('./i18n.js');
             if (result.status !== 'success') { setStatus('idle'); alert(result.message || '\u9810\u7d04\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66'); return; }
             setStatus('success');
             setBookingTarget(null);
-            if (onBooked) onBooked();
+            refresh();
           };
 
           const year = currentMonth.getFullYear();
@@ -1000,10 +1014,15 @@ require('./i18n.js');
             <div className="p-8 text-center bg-white rounded-xl shadow-md m-6 md:m-10 border-t-4 border-emerald-500">
               <h2 className="text-2xl font-bold text-emerald-600 mb-4">&#x9810;&#x7d04;&#x6210;&#x529f;&#xff01;</h2>
               <p className="text-gray-500 mb-6">&#x60a8;&#x7684;&#x8a02;&#x55ae;&#x76ee;&#x524d;&#x70ba;<span className="text-amber-600 font-bold mx-1">&#x5be9;&#x6838;&#x4e2d;</span><br/>&#x53ef;&#x5728;&#x672c;&#x9801;&#x4e0b;&#x65b9;&#x300c;&#x8ffd;&#x8e64;&#x4e2d;&#x9810;&#x7d04;&#x55ae;&#x300d;&#x67e5;&#x770b;&#x72c0;&#x614b;&#x3002;&#x5c08;&#x5c6c;&#x6559;&#x7df4;&#x8ab2;&#x8acb;&#x65bc;&#x73fe;&#x5834;&#x4ed8;&#x73fe;&#xff1b;&#x5718;&#x8ab2;&#x53ef;&#x5728;&#x9810;&#x7d04;&#x55ae;&#x88dc;&#x767b;&#x532f;&#x6b3e;&#x5f8c;&#x4e94;&#x78bc;&#x3002;</p>
-              <button onClick={() => window.location.reload()} className="w-full max-w-xs mx-auto bg-slate-800 text-white py-3 rounded-lg font-bold block transition hover:bg-slate-700">&#x7e7c;&#x7e8c;&#x9810;&#x7d04;</button>
+              <button onClick={() => setStatus('idle')} className="w-full max-w-xs mx-auto bg-slate-800 text-white py-3 rounded-lg font-bold block transition hover:bg-slate-700">&#x7e7c;&#x7e8c;&#x9810;&#x7d04;</button>
             </div>
           );
 
+          if (!schedule) return <p role="status" className="p-6 text-gray-600">&#x8b80;&#x53d6;&#x8ab2;&#x7a0b;&#x4e2d;...</p>;
+          const error = schedule.status !== 'success' || !Array.isArray(schedule.slots) ? schedule.message || '\u8ab2\u7a0b\u8b80\u53d6\u5931\u6557'
+            : schedule.studentGroupPricingVersion !== 1 ? '\u500b\u4eba\u5718\u8ab2\u50f9\u683c\u5c1a\u672a\u555f\u7528\uff0c\u8acb\u806f\u7d61\u7ba1\u7406\u54e1\u66f4\u65b0\u5f8c\u7aef\u3002'
+            : schedule.monthlyUniformPricingVersion !== 1 ? '\u6708\u7e73\u7d71\u4e00\u50f9\u683c\u5c1a\u672a\u555f\u7528\uff0c\u8acb\u5148\u66f4\u65b0\u5f8c\u7aef\u3002' : '';
+          if (error) return <div role="alert" className="p-6"><p>{error}</p><button onClick={refresh} className="mt-3 border rounded-lg p-3">&#x91cd;&#x65b0;&#x8b80;&#x53d6;</button></div>;
           return (
             <div>
             <BookingBrandIntroduction />
@@ -1448,7 +1467,6 @@ require('./i18n.js');
                 window.addEventListener('hashchange', syncRoute);
                 return () => window.removeEventListener('hashchange', syncRoute);
             }, []);
-            const [bookingRevision, setBookingRevision] = useState(0);
             const currentStudentIndex = Math.max(0, userRecord.students.findIndex(student => student.id === initialStudentId));
             const currentStudent = userRecord.students[currentStudentIndex];
             const userLevel = userRecord ? (userRecord.level || 1) : 1;
@@ -1473,7 +1491,7 @@ require('./i18n.js');
 
                     <div className="student-content flex-1 min-w-0 overflow-y-auto">
                         {userRecord.registrationComplete === false && <div className="m-4 p-4 border rounded-xl bg-amber-50"><p>&#x76ee;&#x524d;&#x5e33;&#x865f;&#x53ea;&#x6709;&#x820a;&#x7248;&#x55ae;&#x4eba;&#x8cc7;&#x6599;&#xff1b;&#x82e5;&#x5148;&#x524d;&#x9078;&#x64c7;&#x591a;&#x4eba;&#x4f46;&#x672a;&#x5132;&#x5b58;&#xff0c;&#x8acb;&#x88dc;&#x767b;&#x5168;&#x90e8;&#x5b78;&#x751f;&#x8cc7;&#x6599;&#x3002;</p>{onCompleteRegistration ? <button onClick={onCompleteRegistration} className="mt-3 bg-amber-700 text-white p-3 rounded-lg font-bold">&#x88dc;&#x767b;&#x540c;&#x5e33;&#x865f;&#x5b78;&#x751f;&#x8cc7;&#x6599;</button> : <p className="mt-2 text-sm">&#x8acb;&#x7531;&#x5b78;&#x54e1;&#x767b;&#x5165;&#x81ea;&#x5df1;&#x7684;&#x5e33;&#x865f;&#x88dc;&#x767b;&#x8cc7;&#x6599;&#x3002;</p>}</div>}
-                        {activeTab === 'booking' ? <><StudentBookingView profile={profile} userRecord={userRecord} onBooked={() => setBookingRevision(value => value + 1)} /><StudentBookingTracking lineId={profile ? profile.userId : ''} students={userRecord.students} revision={bookingRevision} /><VenueAddresses /></> : <StudentRecordsView lineId={profile ? profile.userId : ''} userRecord={userRecord} initialStudentId={initialStudentId} />}
+                        {activeTab === 'booking' ? <StudentBookingPage key={profile.userId} profile={profile} userRecord={userRecord} /> : <StudentRecordsView lineId={profile ? profile.userId : ''} userRecord={userRecord} initialStudentId={initialStudentId} />}
                     </div>
                 </div>
             )
@@ -1531,8 +1549,8 @@ require('./i18n.js');
             </dialog>;
         };
 
-        const CoachDisclosure = ({ title, sectionId, className, children, detailsRef }) => (
-            <details ref={detailsRef} data-section={sectionId} className={`coach-disclosure group min-w-0 h-fit ${className || ''}`}>
+        const CoachDisclosure = ({ title, sectionId, className, children, detailsRef, onToggle }) => (
+            <details ref={detailsRef} onToggle={onToggle} data-section={sectionId} className={`coach-disclosure group min-w-0 h-fit ${className || ''}`}>
                 <summary className="flex items-center justify-between gap-3 cursor-pointer list-none rounded-lg min-h-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600">
                     <h2 className="font-bold text-lg md:text-xl min-w-0">{title}</h2>
                     <span aria-hidden="true" className="shrink-0 text-slate-500 transition-transform group-open:rotate-180">&#x25be;</span>
@@ -1698,10 +1716,11 @@ require('./i18n.js');
             </form>;
         };
 
-        const CoachRevenue = ({ revision }) => {
+        const CoachRevenue = ({ memberResult }) => {
             const [data, setData] = useState(null);
             const [error, setError] = useState('');
             const [refresh, setRefresh] = useState(0);
+            const lastRefresh = React.useRef(0);
             const [loading, setLoading] = useState(true);
             const [formRevision, setFormRevision] = useState(0);
             const [message, setMessage] = useState('');
@@ -1709,13 +1728,17 @@ require('./i18n.js');
             useEffect(() => {
                 let active = true;
                 setLoading(true); setError('');
-                fetchAPI({ action: 'getPaymentSummary', month }).then(result => {
+                if (!memberResult) return;
+                const reuse = lastRefresh.current === refresh && memberResult.status === 'success' && memberResult.paymentSummary?.month === month;
+                lastRefresh.current = refresh;
+                const summary = reuse ? Promise.resolve(memberResult) : fetchAPI({ action: 'getPaymentSummary', month });
+                summary.then(result => {
                     if (!result || !result.paymentSummary || result.status !== 'success') throw new Error(result?.message || '\u7121\u6cd5\u8b80\u53d6\u6536\u652f\u8cc7\u6599');
                     if (result.paymentSummary.monthlyAccountingVersion !== 1) throw new Error('\u6708\u4efd\u6536\u652f\u529f\u80fd\u5c1a\u672a\u555f\u7528\uff0c\u8acb\u5148\u66f4\u65b0\u5f8c\u7aef\u3002');
                     if (active) setData(result.paymentSummary);
                 }).catch(error => { if (active) { setData(null); setError(error.message); } }).finally(() => { if (active) setLoading(false); });
                 return () => { active = false; };
-            }, [revision, refresh, month]);
+            }, [memberResult, refresh, month]);
             const saved = expense => {
                 setFormRevision(n => n + 1);
                 setMessage(expense.date.slice(0, 7) === month ? '\u5834\u5730\u8cbb\u5df2\u5132\u5b58\uff0c\u5df2\u91cd\u65b0\u8a08\u7b97\u672c\u6708\u6536\u652f\u3002' : '\u5834\u5730\u8cbb\u5df2\u5132\u5b58\uff1b\u5176\u4ed6\u6708\u4efd\u7684\u8cbb\u7528\u4e0d\u5f71\u97ff\u672c\u6708\u3002');
@@ -1952,7 +1975,7 @@ require('./i18n.js');
             };
         };
 
-        const CoachSlotsView = ({ onPaymentsChanged = () => {}, onBookingsLoaded = () => {}, showPendingReview = false, onPendingReviewShown = () => {} }) => {
+        const CoachSlotsView = ({ onBookingsLoaded = () => {}, showPendingReview = false, onPendingReviewShown = () => {} }) => {
           const [form, setForm] = useState({ 
             mode: 'single', title: '\u65b0\u624b\u5718\u8ab2', location: '\u95dc\u8056\u91cc\u6d3b\u52d5\u4e2d\u5fc3', teachingCoachId: '',
             date: '', startTime: '21:00', endTime: '22:00', capacity: '1', 
@@ -2008,7 +2031,9 @@ require('./i18n.js');
           const [tariff, setTariff] = useState(null);
           const [pricingBusy, setPricingBusy] = useState(false);
           const pricingRequest = React.useRef(0);
+          const [editorStarted, setEditorStarted] = useState(false);
           useEffect(() => {
+            if (!editorStarted) return;
             const request = ++pricingRequest.current;
             setPricingBusy(true);
             fetchAPI({ action: 'getPricingPreview', mode: form.mode, startTime: form.startTime, endTime: form.endTime, date: form.date }).then(result => {
@@ -2019,7 +2044,7 @@ require('./i18n.js');
                 setForm(prev => ({ ...prev, ...(form.mode !== 'coach' ? { prices: Object.fromEntries([1,2,3,4,5].map(level => [level, result.prices[level] ?? ''])) } : {}), coachBase1v1: prev.coachBase1v1 || String(result.coachDefaults.oneToOne), coachBase1v2: prev.coachBase1v2 || String(result.coachDefaults.oneToTwo) }));
             }).finally(() => { if (request === pricingRequest.current) setPricingBusy(false); });
             return () => { pricingRequest.current++; };
-          }, [form.mode, form.startTime, form.endTime, form.date]);
+          }, [editorStarted, form.mode, form.startTime, form.endTime, form.date]);
 
           const applySlotData = (result, request) => {
             if (request !== slotRequest.current) return;
@@ -2043,14 +2068,14 @@ require('./i18n.js');
 
           const fetchData = () => {
             const request = ++slotRequest.current;
-            return Promise.all([fetchAPI({ action: 'getCoachData' }), fetchAPI({ action: 'getSlots' })]).then(([bRes, sRes]) => {
-                if (bRes.status !== 'success' || sRes.status !== 'success') throw new Error(bRes.message || sRes.message || '\u8b80\u53d6\u6392\u8ab2\u8cc7\u6599\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002');
+            return loadCoachSchedule().then(([bRes, sRes]) => {
+                if (request !== slotRequest.current) return;
+                if (bRes.status !== 'success' || sRes.status !== 'success' || !Array.isArray(bRes.bookings) || !Array.isArray(bRes.members) || !Array.isArray(sRes.slots)) throw new Error(bRes.message || sRes.message || '\u8b80\u53d6\u6392\u8ab2\u8cc7\u6599\u5931\u6557\uff0c\u8acb\u7a0d\u5f8c\u518d\u8a66\u3002');
                 setDataError('');
                 applySlotData(sRes, request);
                 setBookings(bRes.bookings || []);
                 setMembers(bRes.members || []);
                 onBookingsLoaded(bRes.bookings || [], bRes.members || []);
-                onPaymentsChanged();
             }).catch(error => { setDataError(error.message); throw error; });
           };
 
@@ -2062,7 +2087,7 @@ require('./i18n.js');
 
           const handleAddSlot = async (e) => {
             e.preventDefault();
-            if (loading || addingSlotsRef.current) return;
+            if (loading || !editorStarted || pricingBusy || addingSlotsRef.current) return;
             if (!supportsTeachingCoaches || !teachingCoaches.some(coach => coach.id === form.teachingCoachId)) { alert('\u8acb\u5148\u65b0\u589e\u4e26\u9078\u64c7\u6388\u8ab2\u6559\u7df4\u3002'); return; }
             const accessToken = typeof liff !== 'undefined' ? liff.getAccessToken() : null;
             if (!accessToken) { alert('\u8acb\u91cd\u65b0\u767b\u5165 LINE\u3002'); return; }
@@ -2189,10 +2214,8 @@ require('./i18n.js');
                     throw new Error(result && result.message ? result.message : '\u522a\u9664\u672a\u7372\u5f8c\u7aef\u78ba\u8a8d\u3002\u8acb\u78ba\u8a8d Apps Script \u5df2\u66f4\u65b0\u4e26\u91cd\u65b0\u90e8\u7f72\uff0c\u652f\u63f4 deleteBooking\u3002');
                 }
                 const request = ++slotRequest.current;
-                const [coachData, slotData] = await Promise.all([
-                    fetchAPI({ action: 'getCoachData' }),
-                    fetchAPI({ action: 'getSlots' })
-                ]);
+                const [coachData, slotData] = await loadCoachSchedule();
+                if (request !== slotRequest.current) return;
                 if (!Array.isArray(coachData.bookings) || !Array.isArray(slotData.slots)) {
                     throw new Error('\u522a\u9664\u5df2\u9001\u51fa\uff0c\u4f46\u7121\u6cd5\u91cd\u65b0\u8b80\u53d6\u8a02\u55ae\u8207\u540d\u984d\uff0c\u8acb\u91cd\u65b0\u6574\u7406\u78ba\u8a8d\uff0c\u52ff\u91cd\u8907\u522a\u9664\u3002');
                 }
@@ -2250,7 +2273,7 @@ require('./i18n.js');
                 </div>
               </CoachDisclosure>
               <div className="coach-workspace grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
-                <CoachDisclosure title="&#x65b0;&#x589e;&#x8ab2;&#x7a0b; / &#x958b;&#x653e;&#x6642;&#x6bb5;" sectionId="new-course" className="coach-editor bg-white p-5 md:p-8 rounded-2xl shadow-sm border min-w-0 col-span-1 h-fit">
+                <CoachDisclosure title="&#x65b0;&#x589e;&#x8ab2;&#x7a0b; / &#x958b;&#x653e;&#x6642;&#x6bb5;" sectionId="new-course" onToggle={event => { if (event.currentTarget.open) setEditorStarted(true); }} className="coach-editor bg-white p-5 md:p-8 rounded-2xl shadow-sm border min-w-0 col-span-1 h-fit">
                   <form onSubmit={handleAddSlot} className="space-y-4">
                     <TeachingCoachSelect coaches={teachingCoaches} value={form.teachingCoachId} onChange={teachingCoachId => setForm(prev => ({ ...prev, teachingCoachId }))} disabled={loading || !supportsTeachingCoaches} />
                     {!supportsTeachingCoaches ? <p className="text-sm text-amber-900">&#x6388;&#x8ab2;&#x6559;&#x7df4;&#x529f;&#x80fd;&#x5c1a;&#x672a;&#x555f;&#x7528;&#xff0c;&#x8acb;&#x806f;&#x7d61;&#x7ba1;&#x7406;&#x54e1;&#x66f4;&#x65b0;&#x7cfb;&#x7d71;&#x3002;</p> : !teachingCoaches.length && <p className="text-sm text-slate-500">&#x8acb;&#x5148;&#x5728;&#x6388;&#x8ab2;&#x6559;&#x7df4;&#x7ba1;&#x7406;&#x65b0;&#x589e;&#x6559;&#x7df4;&#x3002;</p>}
@@ -2351,7 +2374,7 @@ require('./i18n.js');
                         <p className="font-bold">&#x6bcf;&#x5c0f;&#x6642;&#x81ea;&#x52d5;&#x5206;&#x5272;&#xff0c;&#x7368;&#x7acb;&#x9810;&#x7d04;</p>
                         {coachHoursError ? <p role="alert" className="text-red-700 mt-2">{coachHoursError}</p> : <><p className="mt-2">&#x5c07;&#x5efa;&#x7acb; {coachHours.length} &#x500b;&#x6642;&#x6bb5;&#xff0c;&#x6bcf;&#x6bb5; 1 &#x5c0f;&#x6642;&#x3001;&#x5404; 1 &#x500b;&#x540d;&#x984d;&#x3002;&#x4ee5;&#x4e0a;&#x50f9;&#x683c;&#x70ba;&#x6bcf;&#x5c0f;&#x6642;&#x6559;&#x7df4;&#x8cbb;&#xff0c;&#x4e0d;&#x542b;&#x5834;&#x5730;&#x8cbb;&#xff0c;&#x5b78;&#x54e1;&#x9808;&#x81ea;&#x884c;&#x9810;&#x7d04;&#x5834;&#x5730;&#x3002;</p><ul className="mt-2 space-y-1">{coachHours.map(time => <li key={time}>{time}</li>)}</ul></>}
                     </div>}
-                    <button type="submit" disabled={loading || pricingBusy || (form.mode === 'monthly' && (!monthlyTariffs || !tariff)) || !supportsTeachingCoaches || !teachingCoaches.some(coach => coach.id === form.teachingCoachId) || (form.mode === 'coach' && !!coachHoursError)} className="w-full bg-slate-800 text-white p-4 rounded-lg font-bold text-lg mt-6 active:scale-[0.98] transition">{slotSubmission?.status === 'saving' ? '\u4e0a\u67b6\u4e2d\u2026' : '\u4e0a\u67b6\u6642\u6bb5'}</button>
+                    <button type="submit" disabled={loading || !editorStarted || pricingBusy || (form.mode === 'monthly' && (!monthlyTariffs || !tariff)) || !supportsTeachingCoaches || !teachingCoaches.some(coach => coach.id === form.teachingCoachId) || (form.mode === 'coach' && !!coachHoursError)} className="w-full bg-slate-800 text-white p-4 rounded-lg font-bold text-lg mt-6 active:scale-[0.98] transition">{slotSubmission?.status === 'saving' ? '\u4e0a\u67b6\u4e2d\u2026' : '\u4e0a\u67b6\u6642\u6bb5'}</button>
                     {slotSubmission?.status === 'success' && <p role="status" className="text-sm text-emerald-800">{slotSubmission.message}</p>}
                     {slotSubmission?.status === 'error' && <p role="alert" className="text-sm text-red-800">{slotSubmission.message}</p>}
                     {slotRefreshFailed && <div className="text-sm text-amber-950">
@@ -2552,7 +2575,8 @@ require('./i18n.js');
             </div>;
         };
 
-        const CoachMembersView = ({ onOpenStudent, onPaymentsChanged = () => {} }) => {
+        const CoachMembersView = ({ onOpenStudent }) => {
+            const [memberResult, setMemberResult] = useState(null);
             const [members, setMembers] = useState([]);
             const [selectedMemberKey, setSelectedMemberKey] = useState('');
             const selectedMember = members.find(member => studentPaymentKey(member.lineId, member.studentId) === selectedMemberKey);
@@ -2570,13 +2594,14 @@ require('./i18n.js');
             const [logModalTarget, setLogModalTarget] = useState(null); 
 
             const fetchMembers = () => {
-                return fetchAPI({ action: 'getCoachData' }).then(res => {
+                return fetchAPI({ action: 'getCoachData', membersOnly: true }).then(res => {
+                    setMemberResult(res);
                     setMembers(res.members || []);
                     setSupportsTuitionAdjustments(res.status === 'success' && res.paymentSummary?.studentTuitionAdjustmentVersion === 1);
                     setTuitionAdjustments(res.paymentSummary?.tuitionAdjustments || []);
                     setPricingDefaults(res.studentGroupPricingVersion === 1 ? res.groupPriceDefaults : null);
                     setMonthlyPricingDefaults(res.studentMonthlyPricingVersion === 1 ? res.monthlyGroupPriceDefaults : null);
-                    if (res.status !== 'error' && Array.isArray(res.bookings)) {
+                    if (res.status === 'success' && (res.membersOnly === true || Array.isArray(res.bookings))) {
                         const totals = res.paymentSummary;
                         if (!totals || !Array.isArray(totals.studentTotals)) { setPaymentTotals(null); setPaymentError('\u7121\u6cd5\u8b80\u53d6\u4ed8\u6b3e\u8cc7\u6599\uff0c\u7d2f\u7a4d\u91d1\u984d\u66ab\u4e0d\u986f\u793a\u3002'); return res; }
                         setPaymentTotals(new Map(totals.studentTotals));
@@ -2592,6 +2617,8 @@ require('./i18n.js');
             useEffect(() => { fetchMembers(); }, []);
 
             return (
+                <>
+                <CoachRevenue memberResult={memberResult} />
                 <div className="coach-members-overview bg-white p-4 md:p-8 rounded-2xl shadow-sm border w-full overflow-hidden">
                     <h2 className="font-bold text-lg md:text-xl mb-5 border-b pb-3 text-slate-800">&#x5b78;&#x54e1;&#x540d;&#x55ae;&#x7e3d;&#x89bd;</h2>
                     <p className="text-sm text-gray-600 mb-4">&#x7d2f;&#x7a4d;&#x4ed8;&#x6b3e;&#x91d1;&#x984d;&#x4f9d;&#x5e33;&#x865f;&#x53ca;&#x5b78;&#x54e1;&#x7de8;&#x865f;&#xff0c;&#x5206;&#x5225;&#x52a0;&#x7e3d;&#x5df2;&#x8a8d;&#x5217;&#x8ab2;&#x7a0b;&#x5b78;&#x8cbb;&#x53ca;&#x624b;&#x52d5;&#x5b78;&#x8cbb;&#x8abf;&#x6574;&#xff1b;&#x540c;&#x5e33;&#x865f;&#x5b78;&#x54e1;&#x4e0d;&#x5408;&#x4f75;&#xff0c;&#x672a;&#x6838;&#x51c6;&#x3001;&#x5df2;&#x53d6;&#x6d88;&#x3001;&#x5c1a;&#x672a;&#x78ba;&#x8a8d;&#x73fe;&#x91d1;&#x6536;&#x6b3e;&#x4e0d;&#x8a08;&#x3002;</p>
@@ -2643,12 +2670,13 @@ require('./i18n.js');
                             </tbody>
                         </table>
                     </div>}
-                    {selectedMember && <StudentTuitionAdjustmentForm key={studentPaymentKey(selectedMember.lineId, selectedMember.studentId)} student={selectedMember} enabled={supportsTuitionAdjustments && !!paymentTotals} adjustments={tuitionAdjustments} onBusyChange={setAdjustmentBusy} onSaved={async () => { onPaymentsChanged(); const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u4ed8\u6b3e\u7d71\u8a08\u8b80\u53d6\u5931\u6557'); }} />}
+                    {selectedMember && <StudentTuitionAdjustmentForm key={studentPaymentKey(selectedMember.lineId, selectedMember.studentId)} student={selectedMember} enabled={supportsTuitionAdjustments && !!paymentTotals} adjustments={tuitionAdjustments} onBusyChange={setAdjustmentBusy} onSaved={async () => { const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u4ed8\u6b3e\u7d71\u8a08\u8b80\u53d6\u5931\u6557'); }} />}
                     {pricingStudent && <StudentGroupPriceModal student={pricingStudent} originals={pricingDefaults} monthlyDefaults={monthlyPricingDefaults} onClose={() => setPricingStudent(null)} onSaved={async () => { const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u50f9\u683c\u5df2\u5132\u5b58\uff0c\u4f46\u5b78\u54e1\u540d\u55ae\u91cd\u65b0\u8b80\u53d6\u5931\u6557\uff0c\u8acb\u91cd\u65b0\u6574\u7406\u3002'); }} />}
-                    {historicalStudent && <HistoricalBookingModal student={historicalStudent} onClose={() => setHistoricalStudent(null)} onSuccess={async () => { const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u4ed8\u6b3e\u7d71\u8a08\u8b80\u53d6\u5931\u6557'); onPaymentsChanged(); }} />}
+                    {historicalStudent && <HistoricalBookingModal student={historicalStudent} onClose={() => setHistoricalStudent(null)} onSuccess={async () => { const result = await fetchMembers(); if (result.status !== 'success') throw new Error('\u4ed8\u6b3e\u7d71\u8a08\u8b80\u53d6\u5931\u6557'); }} />}
                     {viewModal.isOpen && <StudentDetailsModal student={viewModal.student} onClose={()=>setViewModal({isOpen: false, student: null})} />}
                     {logModalTarget && <LogFormModal targetData={logModalTarget} onClose={() => setLogModalTarget(null)} onSuccess={fetchMembers} />}
                 </div>
+                </>
             );
         };
 
@@ -2666,7 +2694,6 @@ require('./i18n.js');
         const CoachDashboard = () => {
             const [activeTab, setActiveTab] = useState('slots');
             const [selectedStudent, setSelectedStudent] = useState(null);
-            const [paymentRevision, setPaymentRevision] = useState(0);
             const pendingCheckedRef = React.useRef(false);
             const [pendingReminder, setPendingReminder] = useState(null);
             const [showPendingReview, setShowPendingReview] = useState(false);
@@ -2677,7 +2704,6 @@ require('./i18n.js');
                 if (pending.length) setPendingReminder(pending);
             }, []);
             const pendingReviewShown = React.useCallback(() => setShowPendingReview(false), []);
-            const paymentsChanged = React.useCallback(() => setPaymentRevision(n => n + 1), []);
 
             const studentRequestRef = React.useRef(0);
             const returnHashRef = React.useRef('');
@@ -2737,8 +2763,7 @@ require('./i18n.js');
                     </header>
                     {pendingReminder && <CoachPendingReminder groups={pendingReminder} onClose={() => setPendingReminder(null)} onReview={() => { setPendingReminder(null); setActiveTab('slots'); setShowPendingReview(true); }} />}
                     <div className="flex-1 min-w-0 p-3 md:p-8">
-                        {activeTab === 'members' && <CoachRevenue revision={`${activeTab}-${paymentRevision}`} />}
-                        {activeTab === 'slots' ? <CoachSlotsView onPaymentsChanged={paymentsChanged} onBookingsLoaded={bookingsLoaded} showPendingReview={showPendingReview} onPendingReviewShown={pendingReviewShown} /> : <CoachMembersView onOpenStudent={openStudent} onPaymentsChanged={paymentsChanged} />}
+                        {activeTab === 'slots' ? <CoachSlotsView onBookingsLoaded={bookingsLoaded} showPendingReview={showPendingReview} onPendingReviewShown={pendingReviewShown} /> : <CoachMembersView onOpenStudent={openStudent} />}
                     </div>
                 </div>
             );
@@ -2790,6 +2815,7 @@ require('./i18n.js');
               setLiffState({ init: true, profile });
               const res = await fetchAPI({ action: 'checkUser', lineId: profile.userId });
               if (!res || res.status !== 'success') throw new Error((res && res.message) || '\u7121\u6cd5\u78ba\u8a8d\u5e33\u865f\u6b0a\u9650\uff0c\u8acb\u78ba\u8a8d Apps Script \u90e8\u7f72\u53ca\u7db2\u8def\u9023\u7dda\u3002');
+              supportsDashboard = res.dashboardVersion === 1;
               if (res.isAdmin === true) setView('coach');
               else if (res.isRegistered === true && res.user) { setUserRecord(validateAccountRecord(res.user)); setView('student'); }
               else if (res.isRegistered === false && res.isAdmin === false) setView('register');
